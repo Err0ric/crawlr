@@ -1,5 +1,5 @@
 // Recon mode: infrastructure for a domain, IP or ASN.
-import { howTag, $, $$, h, raw, esc, link, store, toast, post, postAi, getKey, aiAvailable, aiCost, freeLeft, userAiKey, providerName, detect, readTarget, readAs, reconType, TYPE_LABEL, RECON_TYPES, fmtNum, plural, sourceOutcome, sourceHasResults, sourceTally, partialGaps, tallyText, roving, download, slug } from "./core.js";
+import { howTag, $, $$, h, raw, esc, link, store, toast, post, postAi, getKey, aiAvailable, aiCost, freeLeft, userAiKey, providerName, detect, readTarget, readAs, choices, choiceHtml, reconType, TYPE_LABEL, RECON_TYPES, fmtNum, plural, sourceOutcome, sourceHasResults, sourceTally, partialGaps, tallyText, roving, download, slug } from "./core.js";
 import { normalizeAi, markdown, summaryBlock, aiStartHtml, copyPrompt, parseReply } from "./ai.js";
 import { reconBrief, resolvedHosts, mailState, nullRecords, noMailOpen } from "./brief.js";
 import { reconTimeline } from "./timeline.js";
@@ -730,7 +730,7 @@ export function exportCase() {
 }
 
 // ---- rail wiring -----------------------------------------------------------------------------------------
-$("#rTargetInput").addEventListener("input", () => { const t = detect($("#rTargetInput").value); renderSources(RECON_TYPES.includes(t) ? t : ""); const note = readAs($("#rTargetInput").value); $("#rTargetDetected").innerHTML = $("#rTargetInput").value.trim() ? h`<span>Detected</span> <span class="pill ${RECON_TYPES.includes(t) ? "violet" : ""}">${TYPE_LABEL[t] || ""}</span>${RECON_TYPES.includes(t) ? "" : raw(' <span>runs in <a href="#investigate" data-goto="investigate">Investigate</a></span>')}${note ? raw(h` <span class="read-as">${note}</span>`) : ""}` : ""; });
+$("#rTargetInput").addEventListener("input", () => { const ch = choices($("#rTargetInput").value); const t = ch?.kind === "tld" ? "domain" : detect($("#rTargetInput").value); renderSources(RECON_TYPES.includes(t) ? t : ""); const note = readAs($("#rTargetInput").value); $("#rTargetDetected").innerHTML = $("#rTargetInput").value.trim() ? h`<span>Detected</span> <span class="pill ${RECON_TYPES.includes(t) ? "violet" : ""}">${TYPE_LABEL[t] || ""}</span>${RECON_TYPES.includes(t) ? "" : raw(' <span>runs in <a href="#investigate" data-goto="investigate">Investigate</a></span>')}${note ? raw(h` <span class="read-as">${note}</span>`) : ""}${raw(choiceHtml(ch, ch?.kind === "www" ? "" : "recon"))}` : ""; });
 $("#rTargetInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !state.running) $("#rRunBtn").click(); });
 $("#rRunBtn").addEventListener("click", () => { if (state.running) { cancel(); return; } document.dispatchEvent(new CustomEvent("crawlr:close-rail")); run($("#rTargetInput").value, { startedBy: "run" }); });
 $("#rClearBtn").addEventListener("click", clearCase);

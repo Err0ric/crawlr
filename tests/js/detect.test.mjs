@@ -1,5 +1,5 @@
 globalThis.location = { origin: "https://crawlr.lol" };
-const { detect, normalizeTarget, readTarget, readAs, reconType, notSearchable, handleUsable, handleOf, baseAddress } = await import("../../static/v2/js/core.js");
+const { detect, normalizeTarget, readTarget, readAs, reconType, notSearchable, handleUsable, handleOf, baseAddress, emailUsable, emailProblem, profileAddress, choices, choiceHtml, numberHint } = await import("../../static/v2/js/core.js");
 const cases = { "word.word": "username", "john.smith": "username", "jdoe": "username", "example.com": "domain", "sub.example.co.uk": "domain",
   "crawlr.lol": "domain", "john.dev": "domain", "a@b.com": "email", "8.8.8.8": "ip", "AS15169": "asn", "44d88612fea8a8f36de82e1278abb02f": "hash",
   "+1 253 555 0100": "phone", "Jane Doe": "name", "first.last.name": "domain", "user.name.here": "username",
@@ -37,8 +37,8 @@ if (bad) process.exit(1);
     ["example.com?x=1", "domain", "example.com", ""], ["//example.com", "domain", "example.com", "domain"], ["EXAMPLE.COM", "domain", "example.com", ""],
     ["https://user:pw@example.com/", "domain", "example.com", "domain"],
     // An internationalized name runs in its ASCII form. Without a scheme it is a domain only on a listed top-level domain.
-    ["bücher.com", "domain", "xn--bcher-kva.com", ""], ["josé.com", "domain", "xn--jos-dma.com", ""], ["https://bücher.example/", "domain", "xn--bcher-kva.example", "domain"],
-    ["bücher.example", "username", "bücher.example", ""], ["xn--bcher-kva.com", "domain", "xn--bcher-kva.com", ""],
+    ["bücher.com", "domain", "xn--bcher-kva.com", "domain"], ["josé.com", "domain", "xn--jos-dma.com", "domain"], ["https://bücher.example/", "domain", "xn--bcher-kva.example", "domain"],
+    ["bücher.example", "domain", "xn--bcher-kva.example", "domain"], ["xn--bcher-kva.com", "domain", "xn--bcher-kva.com", ""],
     // A scheme says the host is a host, whatever its last label is. Without one, "word.word" stays a handle.
     ["https://example.photography", "domain", "example.photography", "domain"], ["example.photography", "username", "example.photography", ""],
     ["https://john.smith", "domain", "john.smith", "domain"], ["john.smith", "username", "john.smith", ""], ["john.smith/", "username", "john.smith/", ""],
@@ -114,6 +114,95 @@ if (bad) process.exit(1);
   if (!/data-search-as="\$\{o\.to\}" data-value="\$\{o\.value\}" data-search-type="\$\{o\.type\}"/.test(inv)) fail("offers are not buttons");
   if (!/closest\("\[data-search-as\]"\)/.test(app)) fail("app.js does not handle an offer");
   console.log(wrong ? `${wrong} failed` : `text no source can search: ${handles.length} shared cases, ${bases.length} tagged addresses pass`);
+  if (wrong) process.exit(1);
+}
+
+// An address the email sources take. tests/fixtures/email_text.json is asserted by this suite and by
+// tests/test_email_text.py, so the page reads as an email exactly what the server accepts.
+{
+  const fs = await import("node:fs");
+  const { cases: mails } = JSON.parse(fs.readFileSync(new URL("../fixtures/email_text.json", import.meta.url), "utf8"));
+  let wrong = 0;
+  const fail = (...a) => { wrong++; console.log("FAIL", ...a); };
+  for (const c of mails) {
+    const r = readTarget(c.in);
+    if ((r.type === "email") !== c.ok) fail("email reading", JSON.stringify(c.in).slice(0, 60), "->", r.type, "server says", c.ok);
+    if (c.ok && (r.text !== c.value || !emailUsable(r.text) || emailProblem(c.in))) fail("the address that runs", JSON.stringify(c.in).slice(0, 60), "->", r.text, "expected", c.value);
+    // Text shaped like an address that the server refuses is never dropped quietly: it has a reason.
+    if (!c.ok && /^[^\s@]+@[^\s@]+$/.test(c.in) && !emailProblem(c.in)) fail("no reason for", JSON.stringify(c.in).slice(0, 60));
+    // ("@name" is how a handle is written, so a leading @ alone does not make text an address.)
+    if (!c.ok && r.type === "username" && c.in.replace(/^@+/, "").includes("@") && !notSearchable(c.in)) fail("a refused address would be searched as a username", JSON.stringify(c.in).slice(0, 60));
+  }
+  const why = [["a..b@example.com", "two dots in a row"], ["-test@example.com", "starts with a hyphen"], ["josé@example.com", "(é)"], ["test@example", "not a domain with a dot"], ["test@-example.com", "not a valid domain"], ["x".repeat(65) + "@example.com", "This has 65."], ["test@example.com", ""], ["Err0ric", ""]];
+  for (const [typed, part] of why) { const got = emailProblem(typed); if (part ? !got.includes(part) : got !== "") fail("emailProblem", typed.slice(0, 30), "->", got); }
+  if (!/no email source takes it\. It has two dots in a row\.$/.test(notSearchable("a..b@example.com").message)) fail("the reason is not in the sentence under the box");
+  console.log(wrong ? `${wrong} failed` : `email addresses: ${mails.length} shared cases, ${why.length} reasons pass`);
+  if (wrong) process.exit(1);
+}
+
+// Text that reads two ways: a profile address, a name on a top-level domain the detector does not
+// list, and "www.". The Investigate reading is always first, the Recon reading second.
+{
+  const fs = await import("node:fs");
+  let wrong = 0;
+  const fail = (...a) => { wrong++; console.log("FAIL", ...a); };
+  // [typed, site, handle, host] or [typed, null]
+  const profiles = [
+    ["https://github.com/somebody", "GitHub", "somebody", "github.com"], ["github.com/somebody/", "GitHub", "somebody", "github.com"], ["http://www.github.com/Some-Body", "GitHub", "Some-Body", "github.com"],
+    ["https://x.com/err0ric", "X", "err0ric", "x.com"], ["twitter.com/Err0ric", "X", "Err0ric", "twitter.com"], ["https://mobile.twitter.com/err0ric", "X", "err0ric", "twitter.com"],
+    ["https://www.instagram.com/err0ric/", "Instagram", "err0ric", "instagram.com"], ["https://www.reddit.com/user/Err0ric", "Reddit", "Err0ric", "reddit.com"], ["old.reddit.com/u/Err0ric/", "Reddit", "Err0ric", "reddit.com"],
+    ["https://www.linkedin.com/in/some-body", "LinkedIn", "some-body", "linkedin.com"], ["https://www.tiktok.com/@err0ric", "TikTok", "err0ric", "tiktok.com"], ["https://www.youtube.com/@err0ric", "YouTube", "err0ric", "youtube.com"],
+    ["youtube.com/@err0ric/videos", "YouTube", "err0ric", "youtube.com"], ["https://www.twitch.tv/err0ric", "Twitch", "err0ric", "twitch.tv"], ["https://github.com/somebody?tab=repositories#x", "GitHub", "somebody", "github.com"],
+    ["https://infosec.exchange/@err0ric", "a Mastodon-style site", "err0ric", "infosec.exchange"], ["https://mastodon.social/users/err0ric", "a Mastodon-style site", "err0ric", "mastodon.social"], ["https://social.example/@err0ric", "a Mastodon-style site", "err0ric", "social.example"],
+    // Not the address of a profile: a repository, a post, a page of the site, a community, a channel id.
+    ["https://github.com/somebody/repo", null], ["https://github.com/settings", null], ["https://github.com/", null], ["github.com", null], ["https://x.com/home", null], ["https://x.com/err0ric/status/1", null],
+    ["https://www.instagram.com/p/abc123/", null], ["https://www.reddit.com/r/osint", null], ["https://www.linkedin.com/company/example", null], ["https://www.tiktok.com/err0ric", null],
+    ["https://www.youtube.com/watch?v=abc", null], ["https://www.youtube.com/channel/UCabc", null], ["https://www.twitch.tv/directory", null], ["https://example.com/somebody", null],
+    // Not something to read a handle from at all.
+    ["https://github.com/some%20body", null], ["https://github.com/-somebody", null], ["https://user:pw@github.com/somebody", null], ["https://github.com:8443/somebody", null], ["ftp://github.com/somebody", null],
+    ["https://github.com/some body", null], ["somebody@github.com", null], ["Err0ric", null], ["", null], ["social.notlisted/@err0ric", null], ["https://infosec.exchange/@err0ric@other.example", null], ["https://infosec.exchange/@err0ric/123", null],
+  ];
+  for (const [typed, site, handle, host] of profiles) {
+    const got = profileAddress(typed), ch = choices(typed);
+    if (!site) { if (got !== null || ch?.kind === "profile") fail("read as a profile address", JSON.stringify(typed), JSON.stringify(got)); continue; }
+    if (!got || got.site !== site || got.handle !== handle || got.host !== host) { fail("profileAddress", JSON.stringify(typed), "->", JSON.stringify(got)); continue; }
+    const want = JSON.stringify([["investigate", "username", handle, `Search ${handle} as a username`], ["recon", "domain", host, `Open ${host} in Recon`]]);
+    if (!ch || ch.kind !== "profile" || !ch.blocking || JSON.stringify(ch.options.map((o) => [o.to, o.type, o.value, o.label])) !== want || ch.question !== `This is the address of a profile on ${site}.`) fail("choices for", typed, JSON.stringify(ch));
+    // The Recon button says its value is a domain, so a host on an unlisted top-level domain still opens as one.
+    if (!handleUsable(handle) || notSearchable(handle) || reconType(host, "domain") !== "domain") fail("an offered reading would not run", typed);
+  }
+  // [typed, kind, blocking, [[to, type, value]]] or [typed, null]
+  const two = [
+    ["john.smith", "tld", true, [["investigate", "username", "john.smith"], ["recon", "domain", "john.smith"]]],
+    ["Example.Photography", "tld", true, [["investigate", "username", "Example.Photography"], ["recon", "domain", "example.photography"]]],
+    ["sub.example.photography", "tld", true, [["investigate", "username", "sub.example.photography"], ["recon", "domain", "sub.example.photography"]]],
+    ["www.crawlr.lol", "www", false, [["recon", "domain", "crawlr.lol"]]], ["https://www.example.com/x", "www", false, [["recon", "domain", "example.com"]]],
+    // One reading only: a listed top-level domain, a scheme, a plain handle, and everything that is not host-shaped.
+    ["crawlr.lol", null], ["https://example.photography", null], ["Err0ric", null], ["999.1.1.1", null], ["john.smith/x", null], ["john_smith.x", null], ["test@example.com", null], ["Jane Doe", null], ["192.0.2.1", null], ["www.com", null], ["", null],
+  ];
+  for (const [typed, kind, blocking, opts] of two) {
+    const ch = choices(typed);
+    if (!kind) { if (ch) fail("a second reading for", JSON.stringify(typed), JSON.stringify(ch)); continue; }
+    if (!ch || ch.kind !== kind || ch.blocking !== blocking || JSON.stringify(ch.options.map((o) => [o.to, o.type, o.value])) !== JSON.stringify(opts)) fail("choices", JSON.stringify(typed), "->", JSON.stringify(ch));
+  }
+  if (choices("john.smith").question !== "Domain or username?") fail("the question");
+  // The line under a box: escaped, one button per reading, and the reading the box runs anyway left out.
+  const html = choiceHtml(choices("john.smith")), one = choiceHtml(choices("john.smith"), "investigate");
+  if ((html.match(/data-search-as=/g) || []).length !== 2 || !/data-search-as="investigate" data-value="john\.smith" data-search-type="username"/.test(html) || !/data-search-as="recon" data-value="john\.smith" data-search-type="domain"/.test(html)) fail("choiceHtml", html);
+  if ((one.match(/data-search-as=/g) || []).length !== 1 || /data-search-as="investigate"/.test(one)) fail("choiceHtml skip", one);
+  if (choiceHtml(null) !== "" || choiceHtml(choices("www.crawlr.lol"), "recon") !== "") fail("choiceHtml with nothing to offer");
+  if (/<script|onerror/.test(choiceHtml({ question: "<script>x</script>", options: [{ to: "recon", type: "domain", value: '"><img onerror=x>', label: "<b>" }] }).replace(/&lt;script|onerror=x&gt;/g, ""))) fail("choiceHtml does not escape");
+  // Numbers and dots that are no IP address.
+  if (numberHint("a..b@example.com") !== "Not a usable email address. It has two dots in a row." || numberHint("test@example.com") || numberHint("@Err0ric")) fail("the hint for an address no source takes");
+  for (const [typed, has] of [["999.1.1.1", true], ["1.2.3", true], ["1.2.3.4.5", true], ["192.0.2.1", false], ["13335", false], ["1.2.x", false], ["", false]]) if (!!numberHint(typed) !== has) fail("numberHint", typed);
+  // The page: the landing box asks and waits, Investigate runs the handle, Recon runs the domain.
+  const app = fs.readFileSync(new URL("../../static/v2/js/app.js", import.meta.url), "utf8"), rec = fs.readFileSync(new URL("../../static/v2/js/recon.js", import.meta.url), "utf8");
+  if (!/if \(choices\(typed\)\?\.blocking\) \{ paintLanding\(\); detectBox\.querySelector\("\[data-search-as\]"\)\?\.focus\(\); return; \}/.test(app)) fail("the landing box does not wait for the answer");
+  if (!/detectBox\.innerHTML = ch\?\.blocking \? choiceHtml\(ch\)/.test(app)) fail("the landing box does not ask");
+  if (!/const prof = !typeOverride && choices\(v\)\?\.kind === "profile" \? choices\(v\)\.options\[0\] : null;/.test(app) || !/if \(prof\) \{ toast\([^)]*\); startInvestigate\(prof\.value\); return; \}/.test(app)) fail("a profile address typed into Investigate does not search the handle");
+  if (!/if \(dom\) \{ e\.stopImmediatePropagation\(\); startRecon\(dom\.value, \{ type: "domain" \}\); return; \}/.test(app)) fail("an unlisted top-level domain typed into Recon does not run as a domain");
+  if (!/choiceHtml\(ch, ch\?\.kind === "www" \? "" : "recon"\)/.test(rec)) fail("the Recon box does not show the other reading");
+  console.log(wrong ? `${wrong} failed` : `two readings: ${profiles.length} addresses, ${two.length} texts pass`);
   if (wrong) process.exit(1);
 }
 
