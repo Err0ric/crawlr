@@ -1,12 +1,12 @@
 globalThis.location = { origin: "https://crawlr.lol" };
-const { detect } = await import("../../static/v2/js/core.js");
+const { detect, normalizeTarget, readTarget, readAs, reconType } = await import("../../static/v2/js/core.js");
 const cases = { "word.word": "username", "john.smith": "username", "jdoe": "username", "example.com": "domain", "sub.example.co.uk": "domain",
   "crawlr.lol": "domain", "john.dev": "domain", "a@b.com": "email", "8.8.8.8": "ip", "AS15169": "asn", "44d88612fea8a8f36de82e1278abb02f": "hash",
   "+1 253 555 0100": "phone", "Jane Doe": "name", "first.last.name": "domain", "user.name.here": "username",
   // A name of two or more words is a name in any script, with hyphens, apostrophes, periods or a middle dot.
   "José García": "name", "Jean-Luc Picard": "name", "O'Brien Smith": "name", "J. R. R. Tolkien": "name", "王 伟": "name", "Лев Толстой": "name", "Gil·les Martí": "name", "john smith2": "name",
   // And nothing else is taken for one: a single word, a dotted handle, an address, a number.
-  "Madonna": "username", "José": "username", "李小龙": "username", "john.smith jones": "username", "jose@example.com": "email", "josé.com": "username", "253 555 0100": "phone",
+  "Madonna": "username", "José": "username", "李小龙": "username", "john.smith jones": "username", "jose@example.com": "email", "josé.garcía": "username", "253 555 0100": "phone",
   "d41d8cd98f00b204e9800998ecf8427e": "hash", "José, García": "multi", "www.example.com now": "username", "-x y": "username",
   // A phone number as people write it: with or without a +, spaces, dashes, dots, parentheses, a leading 00, an extension, vanity letters.
   "+12024561111": "phone", "(202) 456-1111": "phone", "202-456-1111": "phone", "202.456.1111": "phone", "2024561111": "phone", "1-202-456-1111": "phone", "+44 20 7946 0958": "phone",
@@ -18,6 +18,63 @@ let bad = 0;
 for (const [k, v] of Object.entries(cases)) { const got = detect(k); if (got !== v) { bad++; console.log("FAIL", k, "->", got, "expected", v); } }
 console.log(bad ? `${bad} failed` : `all ${Object.keys(cases).length} pass`);
 if (bad) process.exit(1);
+
+// One reading of a typed target. tests/fixtures/target_text.json is asserted by this suite and by
+// tests/test_normalize.py, so the page and the server make the same thing of every input.
+{
+  const fs = await import("node:fs");
+  const { cases: shared } = JSON.parse(fs.readFileSync(new URL("../fixtures/target_text.json", import.meta.url), "utf8"));
+  let wrong = 0;
+  for (const c of shared) {
+    const got = normalizeTarget(c.in);
+    for (const k of ["kind", "value", "display", "explicit"]) if (got[k] !== c[k]) { wrong++; console.log("FAIL normalizeTarget", JSON.stringify(c.in), k, "->", JSON.stringify(got[k]), "expected", JSON.stringify(c[k])); }
+  }
+  if (shared.length < 100) { wrong++; console.log("FAIL the shared fixture is short:", shared.length); }
+  // What each box runs for a target as people paste it: [typed, type, text that runs, known].
+  const reads = [
+    ["https://example.com", "domain", "example.com", "domain"], ["http://example.com/", "domain", "example.com", "domain"], ["example.com/", "domain", "example.com", ""],
+    ["https://www.example.com/path?x=1#f", "domain", "www.example.com", "domain"], ["example.com:443", "domain", "example.com", ""], ["example.com.", "domain", "example.com", ""],
+    ["example.com?x=1", "domain", "example.com", ""], ["//example.com", "domain", "example.com", "domain"], ["EXAMPLE.COM", "domain", "example.com", ""],
+    ["https://user:pw@example.com/", "domain", "example.com", "domain"],
+    // An internationalized name runs in its ASCII form. Without a scheme it is a domain only on a listed top-level domain.
+    ["bücher.com", "domain", "xn--bcher-kva.com", ""], ["josé.com", "domain", "xn--jos-dma.com", ""], ["https://bücher.example/", "domain", "xn--bcher-kva.example", "domain"],
+    ["bücher.example", "username", "bücher.example", ""], ["xn--bcher-kva.com", "domain", "xn--bcher-kva.com", ""],
+    // A scheme says the host is a host, whatever its last label is. Without one, "word.word" stays a handle.
+    ["https://example.photography", "domain", "example.photography", "domain"], ["example.photography", "username", "example.photography", ""],
+    ["https://john.smith", "domain", "john.smith", "domain"], ["john.smith", "username", "john.smith", ""], ["john.smith/", "username", "john.smith/", ""],
+    // IP addresses: both families, with or without brackets, a port, a prefix length or a scheme.
+    ["192.0.2.1", "ip", "192.0.2.1", ""], ["192.0.2.1:8080", "ip", "192.0.2.1", ""], ["192.0.2.1/24", "ip", "192.0.2.1", ""], ["http://192.0.2.1/", "ip", "192.0.2.1", ""],
+    ["2001:db8::1", "ip", "2001:db8::1", ""], ["[2001:db8::1]", "ip", "2001:db8::1", ""], ["[2001:DB8::1]:443", "ip", "2001:db8::1", ""], ["::1", "ip", "::1", ""],
+    ["http://[2001:db8::1]/", "ip", "2001:db8::1", ""], ["999.1.1.1", "username", "999.1.1.1", ""], ["2001:db8::g", "username", "2001:db8::g", ""],
+    ["AS13335", "asn", "AS13335", ""], ["as 13335", "asn", "AS13335", ""], ["as13335", "asn", "AS13335", ""], ["13335", "username", "13335", ""],
+    // Addresses: the wrapping comes off, the domain is lower case, the local part is kept as typed.
+    ["<test@example.com>", "email", "test@example.com", ""], ["Test User <test@example.com>", "email", "test@example.com", ""], ["mailto:test@example.com", "email", "test@example.com", ""],
+    ["Test@EXAMPLE.COM", "email", "Test@example.com", ""], ["test+tag@example.com", "email", "test+tag@example.com", ""], ["test@bücher.com", "email", "test@xn--bcher-kva.com", ""],
+    ["test@", "username", "test@", ""], ["test@example", "username", "test@example", ""], ["test @example.com", "username", "test @example.com", ""],
+    // Everything else is left exactly as typed.
+    ["  Err0ric  ", "username", "Err0ric", ""], ["@Err0ric", "username", "@Err0ric", ""], ["Jane Doe", "name", "Jane Doe", ""], ["+1 202 555 0100", "phone", "+1 202 555 0100", ""],
+    ["202.555.0100", "phone", "202.555.0100", ""], ["Doe, Jane", "multi", "Doe, Jane", ""], ["", "", "", ""],
+  ];
+  for (const [typed, type, text, known] of reads) {
+    const r = readTarget(typed);
+    if (r.type !== type || r.text !== text || r.known !== known) { wrong++; console.log("FAIL readTarget", JSON.stringify(typed), "->", JSON.stringify(r), "expected", type, text, known); }
+    if (detect(typed) !== type) { wrong++; console.log("FAIL detect disagrees with readTarget for", JSON.stringify(typed)); }
+  }
+  // Reading is stable: what a box runs reads back as itself, so a re-run or a History entry is not changed again.
+  for (const [typed] of reads) {
+    const once = readTarget(typed), twice = readTarget(once.text);
+    if (twice.text !== once.text || (twice.type !== once.type && !once.known)) { wrong++; console.log("FAIL not stable", JSON.stringify(typed), JSON.stringify(once), JSON.stringify(twice)); }
+  }
+  // A host that is a domain only because it was typed with a scheme keeps its type through reconType.
+  const viaScheme = readTarget("https://example.photography/x");
+  if (reconType(viaScheme.text, viaScheme.known) !== "domain" || reconType("example.photography") !== "username") { wrong++; console.log("FAIL reconType with a known domain"); }
+  // The line under the box: only when the text that runs is not the text as typed.
+  const notes = [["https://example.com/x", "Read as example.com"], ["bücher.com", "Read as xn--bcher-kva.com (bücher.com)"], ["<test@example.com>", "Read as test@example.com"],
+    ["[2001:db8::1]:443", "Read as 2001:db8::1"], ["as 13335", "Read as AS13335"], ["example.com", ""], ["  example.com ", ""], ["Err0ric", ""], ["Jane Doe", ""], ["", ""]];
+  for (const [typed, want] of notes) if (readAs(typed) !== want) { wrong++; console.log("FAIL readAs", JSON.stringify(typed), "->", JSON.stringify(readAs(typed)), "expected", JSON.stringify(want)); }
+  console.log(wrong ? `${wrong} failed` : `one reading of a target: ${shared.length} shared cases, ${reads.length} boxes, ${notes.length} notes pass`);
+  if (wrong) process.exit(1);
+}
 
 // Password managers read an input's placeholder, label, id and name. None may look like a login.
 {

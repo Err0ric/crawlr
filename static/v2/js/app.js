@@ -1,5 +1,5 @@
 // Entry point: navigation, landing, settings, history drawer, AI pill, theme, terms.
-import { HOW_LEGEND, $, $$, h, raw, esc, store, toast, plural, looksLikeHeaders, refreshQuota, quota, aiLabel, KEYS, getKey, setKey, getProvider, setProvider, detect, reconType, TYPE_LABEL, INVESTIGATE_TYPES, RECON_TYPES, roving } from "./core.js";
+import { HOW_LEGEND, $, $$, h, raw, esc, store, toast, plural, looksLikeHeaders, refreshQuota, quota, aiLabel, KEYS, getKey, setKey, getProvider, setProvider, detect, readTarget, readAs, reconType, TYPE_LABEL, INVESTIGATE_TYPES, RECON_TYPES, roving } from "./core.js";
 import { openModal, closeModal, openDrawer, closeDrawer, openSheet, closeSheet } from "./ui.js";
 import { run, cancel, renderSources, refreshModes, loadHistory, getHistory, clearCase, exportCase, trailFrom, modeRows, state } from "./investigate.js";
 import * as recon from "./recon.js";
@@ -136,7 +136,7 @@ const WILL_RUN = {
 const landingModes = $("#landingModes");
 function paintLanding() {
   const v = $("#landingInput").value, t = detect(v);
-  detectBox.innerHTML = t ? h`<span class="pill ${INVESTIGATE_TYPES.includes(t) || RECON_TYPES.includes(t) ? "violet" : ""}">${TYPE_LABEL[t]}</span><span>${WILL_RUN[t] || ""}</span>` : "";
+  detectBox.innerHTML = t ? h`<span class="pill ${INVESTIGATE_TYPES.includes(t) || RECON_TYPES.includes(t) ? "violet" : ""}">${TYPE_LABEL[t]}</span><span>${WILL_RUN[t] || ""}</span>${readAs(v) ? raw(h` <span class="read-as">${readAs(v)}</span>`) : ""}` : "";
   landingModes.hidden = t !== "username";
   if (t === "username") paintBar(landingModes, modeRows("username", v, "l"));
 }
@@ -154,11 +154,13 @@ function startInvestigate(v, type = "", opts = {}) { $("#targetInput").value = v
 function startRecon(v, opts = {}) { const type = reconType(v, opts.type); const trail = opts.from === "case" ? trailFrom(v, type, opts.via, { stays: true }) : null; show("recon", { focus: false }); recon.run(v, { ...(trail ? { trail } : {}), ...(opts.type ? { type: opts.type } : {}) }).then(syncIdle); syncIdle(); $("#content").focus({ preventScroll: true }); }
 $("#landingForm").addEventListener("submit", (e) => {
   e.preventDefault();
-  const v = $("#landingInput").value.trim(); if (!v) return;
-  const t = detect(v);
-  if (t === "headers") { show("headers"); tools.prefillHeaders(v); return; }
+  const typed = $("#landingInput").value.trim(); if (!typed) return;
+  // One reading for every box (readTarget in core.js): a pasted URL runs as its host, an address
+  // in angle brackets as the address, whichever box it was typed into.
+  const { text: v, type: t, known } = readTarget(typed);
+  if (t === "headers") { show("headers"); tools.prefillHeaders(typed); return; }
   if (t === "multi") { toast("One target at a time for now."); return; }
-  if (RECON_TYPES.includes(t)) startRecon(v); else startInvestigate(v);
+  if (RECON_TYPES.includes(t)) startRecon(v, known ? { type: known } : {}); else startInvestigate(v);
 });
 // Pivot buttons in the investigation report ("Run in Investigate" / "Run in Recon").
 document.addEventListener("click", (e) => {
@@ -232,9 +234,12 @@ function onTargetInput() {
   const looksRecon = !typeOverride && RECON_TYPES.includes(detected);
   // Always offer the Investigate types so an ambiguous target ("john.dev") can be searched as a username.
   const lead = looksRecon ? `Looks like a ${TYPE_LABEL[detected].toLowerCase()}. Search it as:` : typeOverride ? "Treating as" : "Detected";
+  // Picking a type by hand searches the text as typed, so the "read as" line is only for the detected one.
+  const note = typeOverride ? "" : readAs(v);
   box.innerHTML = h`<span id="typeLead">${lead}</span>
     <span class="seg" role="radiogroup" aria-labelledby="typeLead">${raw(INVESTIGATE_TYPES.map((o) => h`<button type="button" role="radio" data-type="${o}" aria-checked="${o === t}">${TYPE_LABEL[o]}</button>`).join(""))}</span>
-    ${looksRecon ? raw(h`<span>or run it in <a href="#recon" data-goto="recon" data-carry="1">Recon</a></span>`) : ""}`;
+    ${looksRecon ? raw(h`<span>or run it in <a href="#recon" data-goto="recon" data-carry="1">Recon</a></span>`) : ""}
+    ${note ? raw(h`<span class="read-as">${note}</span>`) : ""}`;
   syncType();
   if (hadFocus) (box.querySelector('[aria-checked="true"]') || box.querySelector("[role=radio]"))?.focus();
 }
@@ -247,13 +252,14 @@ $("#runBtn").addEventListener("click", () => {
   const v = $("#targetInput").value.trim();
   // Any target can be typed in either workbench: a domain, IP or ASN typed here opens in Recon
   // unless the investigator chose to search it as a handle.
-  if (v && !typeOverride && RECON_TYPES.includes(detect(v))) { toast(`${TYPE_LABEL[detect(v)]}: opened in Recon.`); startRecon(v); return; }
+  const read = readTarget(v);
+  if (v && !typeOverride && RECON_TYPES.includes(read.type)) { toast(`${TYPE_LABEL[read.type]}: opened in Recon.`); startRecon(read.text, read.known ? { type: read.known } : {}); return; }
   run(v, typeOverride || undefined);
 });
 // The same in the other direction: a username or email typed into Recon opens in Investigate.
 $("#rRunBtn").addEventListener("click", (e) => {
   if (recon.state.running) return;
-  const v = $("#rTargetInput").value.trim(), t = detect(v);
+  const { text: v, type: t } = readTarget($("#rTargetInput").value);
   if (v && INVESTIGATE_TYPES.includes(t)) { e.stopImmediatePropagation(); toast(`${TYPE_LABEL[t]}: opened in Investigate.`); startInvestigate(v); }
 }, true);
 $("#clearBtn").addEventListener("click", () => { clearCase(); typeOverride = ""; syncIdle(); $("#targetInput").focus(); });
