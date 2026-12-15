@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from fastapi import HTTPException
 
 from core import normalize
+from core.netguard import is_public_ip
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,63}$")
@@ -128,6 +129,38 @@ def is_ip(value: str) -> bool:
         return False
 
 
+# What kind of address a non-public one is, for the sentence that refuses it. The decision itself
+# is netguard's is_public_ip; an address it refuses that is in no range below is "reserved".
+# scopeOf in static/v2/js/core.js carries the same table, and tests/fixtures/ip_scope.json is
+# asserted by both suites.
+_SCOPES = [(ipaddress.ip_network(net), label) for label, nets in (
+    ("a private network address", ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")),
+    ("a loopback address", ("127.0.0.0/8", "::1/128")),
+    ("a link-local address", ("169.254.0.0/16", "fe80::/10")),
+    ("a carrier NAT address", ("100.64.0.0/10",)),
+    ("a documentation address", ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32")),
+    ("a multicast address", ("224.0.0.0/4", "ff00::/8")),
+) for net in nets]
+
+
+def ip_scope(value: str) -> str:
+    """"" for a public address (or text that is no address), else what kind of address it is."""
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        return ""
+    if is_public_ip(value):
+        return ""
+    if isinstance(ip, ipaddress.IPv6Address):
+        # An IPv4 address carried inside an IPv6 one is judged, and named, as the IPv4 address.
+        ip = ip.ipv4_mapped or ip.sixtofour or (ip.teredo[1] if ip.teredo else None) or ip
+    return next((label for net, label in _SCOPES if ip.version == net.version and ip in net), "a reserved address")
+
+
+def not_public(scope: str) -> str:
+    return f"This is {scope}. CrawlR only looks up public addresses, so nothing was asked."
+
+
 def host(value: str, *, allow_ip: bool = True) -> str:
     """A domain or IP typed by a user, in the one form every lookup uses. core.normalize
     takes off a scheme, credentials, a port, a path and a trailing dot, lower-cases the name,
@@ -136,6 +169,11 @@ def host(value: str, *, allow_ip: bool = True) -> str:
     if found["kind"] == "ip":
         if not allow_ip:
             raise _bad("Enter a domain name, not an IP address.")
+        # Refused here, once, before any source is asked: the ones that connect would refuse it
+        # anyway, and the ones that ask a third party would return that site's guess about it.
+        scope = ip_scope(found["value"])
+        if scope:
+            raise _bad(not_public(scope))
         return found["value"]
     if found["kind"] != "host":
         raise _bad("Enter a valid domain name or IP address." if allow_ip else "Enter a valid domain name.")

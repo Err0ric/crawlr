@@ -1,0 +1,350 @@
+{
+ "note": "Addresses and what kind they are. ip: the address the text is read as (\"\" when it is not one). scope: \"\" for a public address, else the words the refusal uses. Built from core/validate.py ip_scope and asserted by tests/test_ip_scope.py and tests/js/detect.test.mjs, so the page refuses exactly the addresses the server refuses. Documentation and well-known public resolver addresses only.",
+ "cases": [
+  {
+   "in": "8.8.8.8",
+   "ip": "8.8.8.8",
+   "scope": ""
+  },
+  {
+   "in": "1.1.1.1",
+   "ip": "1.1.1.1",
+   "scope": ""
+  },
+  {
+   "in": "9.255.255.255",
+   "ip": "9.255.255.255",
+   "scope": ""
+  },
+  {
+   "in": "11.0.0.0",
+   "ip": "11.0.0.0",
+   "scope": ""
+  },
+  {
+   "in": "10.0.0.1",
+   "ip": "10.0.0.1",
+   "scope": "a private network address"
+  },
+  {
+   "in": "10.255.255.255",
+   "ip": "10.255.255.255",
+   "scope": "a private network address"
+  },
+  {
+   "in": "172.15.255.255",
+   "ip": "172.15.255.255",
+   "scope": ""
+  },
+  {
+   "in": "172.16.0.1",
+   "ip": "172.16.0.1",
+   "scope": "a private network address"
+  },
+  {
+   "in": "172.31.255.255",
+   "ip": "172.31.255.255",
+   "scope": "a private network address"
+  },
+  {
+   "in": "172.32.0.0",
+   "ip": "172.32.0.0",
+   "scope": ""
+  },
+  {
+   "in": "192.168.1.1",
+   "ip": "192.168.1.1",
+   "scope": "a private network address"
+  },
+  {
+   "in": "192.167.255.255",
+   "ip": "192.167.255.255",
+   "scope": ""
+  },
+  {
+   "in": "192.169.0.0",
+   "ip": "192.169.0.0",
+   "scope": ""
+  },
+  {
+   "in": "127.0.0.1",
+   "ip": "127.0.0.1",
+   "scope": "a loopback address"
+  },
+  {
+   "in": "127.255.255.255",
+   "ip": "127.255.255.255",
+   "scope": "a loopback address"
+  },
+  {
+   "in": "128.0.0.1",
+   "ip": "128.0.0.1",
+   "scope": ""
+  },
+  {
+   "in": "169.254.169.254",
+   "ip": "169.254.169.254",
+   "scope": "a link-local address"
+  },
+  {
+   "in": "169.253.255.255",
+   "ip": "169.253.255.255",
+   "scope": ""
+  },
+  {
+   "in": "100.64.0.1",
+   "ip": "100.64.0.1",
+   "scope": "a carrier NAT address"
+  },
+  {
+   "in": "100.127.255.255",
+   "ip": "100.127.255.255",
+   "scope": "a carrier NAT address"
+  },
+  {
+   "in": "100.63.255.255",
+   "ip": "100.63.255.255",
+   "scope": ""
+  },
+  {
+   "in": "100.128.0.0",
+   "ip": "100.128.0.0",
+   "scope": ""
+  },
+  {
+   "in": "192.0.2.1",
+   "ip": "192.0.2.1",
+   "scope": "a documentation address"
+  },
+  {
+   "in": "198.51.100.7",
+   "ip": "198.51.100.7",
+   "scope": "a documentation address"
+  },
+  {
+   "in": "203.0.113.9",
+   "ip": "203.0.113.9",
+   "scope": "a documentation address"
+  },
+  {
+   "in": "203.0.114.1",
+   "ip": "203.0.114.1",
+   "scope": ""
+  },
+  {
+   "in": "224.0.0.1",
+   "ip": "224.0.0.1",
+   "scope": "a multicast address"
+  },
+  {
+   "in": "239.255.255.255",
+   "ip": "239.255.255.255",
+   "scope": "a multicast address"
+  },
+  {
+   "in": "223.255.255.255",
+   "ip": "223.255.255.255",
+   "scope": ""
+  },
+  {
+   "in": "240.0.0.1",
+   "ip": "240.0.0.1",
+   "scope": "a reserved address"
+  },
+  {
+   "in": "255.255.255.255",
+   "ip": "255.255.255.255",
+   "scope": "a reserved address"
+  },
+  {
+   "in": "0.0.0.0",
+   "ip": "0.0.0.0",
+   "scope": "a reserved address"
+  },
+  {
+   "in": "0.1.2.3",
+   "ip": "0.1.2.3",
+   "scope": "a reserved address"
+  },
+  {
+   "in": "198.18.0.1",
+   "ip": "198.18.0.1",
+   "scope": "a reserved address"
+  },
+  {
+   "in": "198.19.255.255",
+   "ip": "198.19.255.255",
+   "scope": "a reserved address"
+  },
+  {
+   "in": "198.20.0.0",
+   "ip": "198.20.0.0",
+   "scope": ""
+  },
+  {
+   "in": "192.0.0.1",
+   "ip": "192.0.0.1",
+   "scope": "a reserved address"
+  },
+  {
+   "in": "104.16.0.1",
+   "ip": "104.16.0.1",
+   "scope": ""
+  },
+  {
+   "in": "::1",
+   "ip": "::1",
+   "scope": "a loopback address"
+  },
+  {
+   "in": "::",
+   "ip": "::",
+   "scope": "a reserved address"
+  },
+  {
+   "in": "2606:4700:4700::1111",
+   "ip": "2606:4700:4700::1111",
+   "scope": ""
+  },
+  {
+   "in": "2001:4860:4860::8888",
+   "ip": "2001:4860:4860::8888",
+   "scope": ""
+  },
+  {
+   "in": "fc00::1",
+   "ip": "fc00::1",
+   "scope": "a private network address"
+  },
+  {
+   "in": "fdff:ffff::1",
+   "ip": "fdff:ffff::1",
+   "scope": "a private network address"
+  },
+  {
+   "in": "fe80::1",
+   "ip": "fe80::1",
+   "scope": "a link-local address"
+  },
+  {
+   "in": "febf::1",
+   "ip": "febf::1",
+   "scope": "a link-local address"
+  },
+  {
+   "in": "fec0::1",
+   "ip": "fec0::1",
+   "scope": ""
+  },
+  {
+   "in": "ff02::1",
+   "ip": "ff02::1",
+   "scope": "a multicast address"
+  },
+  {
+   "in": "2001:db8::1",
+   "ip": "2001:db8::1",
+   "scope": "a documentation address"
+  },
+  {
+   "in": "2001:db9::1",
+   "ip": "2001:db9::1",
+   "scope": ""
+  },
+  {
+   "in": "100::1",
+   "ip": "100::1",
+   "scope": "a reserved address"
+  },
+  {
+   "in": "64:ff9b:1::1",
+   "ip": "64:ff9b:1::1",
+   "scope": "a reserved address"
+  },
+  {
+   "in": "2001:10::1",
+   "ip": "2001:10::1",
+   "scope": "a reserved address"
+  },
+  {
+   "in": "2a00:1450:4001::1",
+   "ip": "2a00:1450:4001::1",
+   "scope": ""
+  },
+  {
+   "in": "::ffff:10.0.0.1",
+   "ip": "::ffff:a00:1",
+   "scope": "a private network address"
+  },
+  {
+   "in": "::ffff:8.8.8.8",
+   "ip": "::ffff:808:808",
+   "scope": ""
+  },
+  {
+   "in": "::ffff:127.0.0.1",
+   "ip": "::ffff:7f00:1",
+   "scope": "a loopback address"
+  },
+  {
+   "in": "2002:0a00:0001::1",
+   "ip": "2002:a00:1::1",
+   "scope": "a private network address"
+  },
+  {
+   "in": "2002:0808:0808::1",
+   "ip": "2002:808:808::1",
+   "scope": ""
+  },
+  {
+   "in": "2002:c0a8:0101::",
+   "ip": "2002:c0a8:101::",
+   "scope": "a private network address"
+  },
+  {
+   "in": "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+   "ip": "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+   "scope": "a documentation address"
+  },
+  {
+   "in": "2001:0:4136:e378:8000:63bf:f5ff:fffe",
+   "ip": "2001:0:4136:e378:8000:63bf:f5ff:fffe",
+   "scope": "a private network address"
+  },
+  {
+   "in": "[::1]",
+   "ip": "::1",
+   "scope": "a loopback address"
+  },
+  {
+   "in": "http://10.0.0.1:8080/admin",
+   "ip": "10.0.0.1",
+   "scope": "a private network address"
+  },
+  {
+   "in": "https://[fe80::1]/",
+   "ip": "fe80::1",
+   "scope": "a link-local address"
+  },
+  {
+   "in": "example.com",
+   "ip": "",
+   "scope": ""
+  },
+  {
+   "in": "Err0ric",
+   "ip": "",
+   "scope": ""
+  },
+  {
+   "in": "999.1.1.1",
+   "ip": "",
+   "scope": ""
+  },
+  {
+   "in": "AS13335",
+   "ip": "",
+   "scope": ""
+  }
+ ]
+}

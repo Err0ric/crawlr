@@ -153,7 +153,7 @@ async def asn_detail_scan(req: AsnRequest):
 @router.post("/ip-asn")
 async def batch_ip_asn(req: IpAsnRequest):
     """Batch resolve IPs to ASN/org via RIPE stat."""
-    ips = sorted({ip.strip() for ip in req.ips if validate.is_ip(ip.strip())})[:30]
+    ips = sorted({ip.strip() for ip in req.ips if validate.is_ip(ip.strip()) and not validate.ip_scope(ip.strip())})[:30]
     results: dict[str, dict] = {}
     org_cache: dict[str, str] = {}
 

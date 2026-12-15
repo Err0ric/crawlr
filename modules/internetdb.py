@@ -17,6 +17,7 @@ import httpx
 from core import shared_hosting
 from core.dnspool import dns_thread
 from core.errors import error_fields
+from core.netguard import is_public_ip
 from core.validate import is_ip
 from modules.resolver import resolve_domain
 
@@ -42,6 +43,9 @@ async def run_internetdb(target: str, timeout: int = 15) -> dict:
         ip = await resolve_domain(target)
     except Exception as e:
         return {"target": target, "found": False, **error_fields(e)}
+    if not is_public_ip(ip):
+        # A name that points at a private address: InternetDB is not asked about it.
+        return {"target": target, "found": False, **error_fields(code="blocked_target", detail="The name resolves to a non-public address")}
     cname = "" if is_ip(target) else await dns_thread(_canonical_name, target)
     cnames = [cname] if cname else []
 

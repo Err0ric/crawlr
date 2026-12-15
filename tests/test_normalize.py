@@ -42,8 +42,8 @@ def test_host_is_one_form_for_every_spelling(raw, want):
 
 
 @pytest.mark.parametrize("raw,want", [
-    ("2001:0DB8:0:0:0:0:0:1", "2001:db8::1"), ("[2001:db8::1]", "2001:db8::1"), ("[2001:db8::1]:443", "2001:db8::1"),
-    ("http://[2001:db8::1]/", "2001:db8::1"), ("192.0.2.1:8080", "192.0.2.1"), ("http://192.0.2.1/", "192.0.2.1"),
+    ("2606:4700:4700:0:0:0:0:1111", "2606:4700:4700::1111"), ("[2606:4700:4700::1111]", "2606:4700:4700::1111"), ("[2606:4700:4700::1111]:443", "2606:4700:4700::1111"),
+    ("http://[2606:4700:4700::1111]/", "2606:4700:4700::1111"), ("8.8.8.8:8080", "8.8.8.8"), ("http://8.8.8.8/", "8.8.8.8"),
 ])
 def test_host_spells_an_ip_address_canonically(raw, want):
     assert validate.host(raw) == want
@@ -78,9 +78,9 @@ def test_email_cleaning_lets_nothing_unsafe_through(bad):
 
 
 @pytest.mark.parametrize("raw,want", [
-    ("example.com", "https://example.com"), ("2001:db8::1", "https://[2001:db8::1]"), ("[2001:db8::1]", "https://[2001:db8::1]"),
-    ("http://[2001:db8::1]:8080/x", "http://[2001:db8::1]:8080/x"), ("bücher.example", "https://xn--bcher-kva.example"),
-    ("https://bücher.example:8443/pfad?x=1", "https://xn--bcher-kva.example:8443/pfad?x=1"), ("http://192.0.2.1/", "http://192.0.2.1/"),
+    ("example.com", "https://example.com"), ("2606:4700:4700::1111", "https://[2606:4700:4700::1111]"), ("[2606:4700:4700::1111]", "https://[2606:4700:4700::1111]"),
+    ("http://[2606:4700:4700::1111]:8080/x", "http://[2606:4700:4700::1111]:8080/x"), ("bücher.example", "https://xn--bcher-kva.example"),
+    ("https://bücher.example:8443/pfad?x=1", "https://xn--bcher-kva.example:8443/pfad?x=1"), ("http://8.8.8.8/", "http://8.8.8.8/"),
 ])
 def test_http_url_carries_the_normalized_host(raw, want):
     assert validate.http_url(raw) == want
@@ -135,8 +135,8 @@ def test_routes_hand_every_module_the_same_host(monkeypatch):
 
     seen.clear()
     for path in ("ssl", "headers", "asn"):
-        assert client.post(f"/api/infra/{path}", json={"domain": "[2001:0DB8::1]:443"}).status_code == 200
-    assert {v for _, v in seen} == {"2001:db8::1"}
+        assert client.post(f"/api/infra/{path}", json={"domain": "[2606:4700:4700:0::1111]:443"}).status_code == 200
+    assert {v for _, v in seen} == {"2606:4700:4700::1111"}
 
     seen.clear()
     for path in ("hibp", "gravatar"):

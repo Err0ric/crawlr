@@ -1,5 +1,5 @@
 globalThis.location = { origin: "https://crawlr.lol" };
-const { detect, normalizeTarget, readTarget, readAs, reconType, notSearchable, handleUsable, handleOf, baseAddress, emailUsable, emailProblem, profileAddress, choices, choiceHtml, numberHint } = await import("../../static/v2/js/core.js");
+const { detect, normalizeTarget, readTarget, readAs, reconType, notSearchable, handleUsable, handleOf, baseAddress, emailUsable, emailProblem, profileAddress, choices, choiceHtml, numberHint, ipScope, ipProblem, notPublic } = await import("../../static/v2/js/core.js");
 const cases = { "word.word": "username", "john.smith": "username", "jdoe": "username", "example.com": "domain", "sub.example.co.uk": "domain",
   "crawlr.lol": "domain", "john.dev": "domain", "a@b.com": "email", "8.8.8.8": "ip", "AS15169": "asn", "44d88612fea8a8f36de82e1278abb02f": "hash",
   "+1 253 555 0100": "phone", "Jane Doe": "name", "first.last.name": "domain", "user.name.here": "username",
@@ -194,7 +194,7 @@ if (bad) process.exit(1);
   if (/<script|onerror/.test(choiceHtml({ question: "<script>x</script>", options: [{ to: "recon", type: "domain", value: '"><img onerror=x>', label: "<b>" }] }).replace(/&lt;script|onerror=x&gt;/g, ""))) fail("choiceHtml does not escape");
   // Numbers and dots that are no IP address.
   if (numberHint("a..b@example.com") !== "Not a usable email address. It has two dots in a row." || numberHint("test@example.com") || numberHint("@Err0ric")) fail("the hint for an address no source takes");
-  for (const [typed, has] of [["999.1.1.1", true], ["1.2.3", true], ["1.2.3.4.5", true], ["192.0.2.1", false], ["13335", false], ["1.2.x", false], ["", false]]) if (!!numberHint(typed) !== has) fail("numberHint", typed);
+  for (const [typed, has] of [["999.1.1.1", true], ["1.2.3", true], ["1.2.3.4.5", true], ["192.0.2.1", true], ["8.8.8.8", false], ["13335", false], ["1.2.x", false], ["", false]]) if (!!numberHint(typed) !== has) fail("numberHint", typed);
   // The page: the landing box asks and waits, Investigate runs the handle, Recon runs the domain.
   const app = fs.readFileSync(new URL("../../static/v2/js/app.js", import.meta.url), "utf8"), rec = fs.readFileSync(new URL("../../static/v2/js/recon.js", import.meta.url), "utf8");
   if (!/if \(choices\(typed\)\?\.blocking\) \{ paintLanding\(\); detectBox\.querySelector\("\[data-search-as\]"\)\?\.focus\(\); return; \}/.test(app)) fail("the landing box does not wait for the answer");
@@ -203,6 +203,33 @@ if (bad) process.exit(1);
   if (!/if \(dom\) \{ e\.stopImmediatePropagation\(\); startRecon\(dom\.value, \{ type: "domain" \}\); return; \}/.test(app)) fail("an unlisted top-level domain typed into Recon does not run as a domain");
   if (!/choiceHtml\(ch, ch\?\.kind === "www" \? "" : "recon"\)/.test(rec)) fail("the Recon box does not show the other reading");
   console.log(wrong ? `${wrong} failed` : `two readings: ${profiles.length} addresses, ${two.length} texts pass`);
+  if (wrong) process.exit(1);
+}
+
+// Private and reserved addresses. tests/fixtures/ip_scope.json is built from the server's rule and
+// asserted by tests/test_ip_scope.py too: the page refuses exactly the addresses the server refuses.
+{
+  const fs = await import("node:fs");
+  const { cases: ips } = JSON.parse(fs.readFileSync(new URL("../fixtures/ip_scope.json", import.meta.url), "utf8"));
+  let wrong = 0;
+  const fail = (...a) => { wrong++; console.log("FAIL", ...a); };
+  for (const c of ips) {
+    const r = readTarget(c.in), ip = r.type === "ip" ? r.text : "";
+    if (ip !== c.ip) fail("read as an address", c.in, "->", ip, "expected", c.ip);
+    if ((ip ? ipScope(ip) : "") !== c.scope) fail("ipScope", c.in, "->", ipScope(ip), "server says", c.scope);
+    const want = c.scope ? `This is ${c.scope}. CrawlR only looks up public addresses, so nothing was asked.` : "";
+    if (ipProblem(c.in) !== want) fail("ipProblem", c.in, "->", ipProblem(c.in));
+    // The line under the box says it while typing, in the future tense.
+    if (c.scope && numberHint(c.in) !== `This is ${c.scope}. CrawlR only looks up public addresses, so it will not be searched.`) fail("the hint under the box", c.in, numberHint(c.in));
+    if (!c.scope && c.ip && numberHint(c.in)) fail("a public address got a hint", c.in);
+  }
+  if (ipScope("example.com") || ipScope("") || ipScope("999.1.1.1") || ipScope(null) || notPublic("x") !== "This is x. CrawlR only looks up public addresses, so nothing was asked.") fail("text that is no address");
+  // The page: a Recon run stops before anything is sent, and the box keeps the sentence.
+  const rec = fs.readFileSync(new URL("../../static/v2/js/recon.js", import.meta.url), "utf8");
+  const stop = rec.indexOf("const closed = ipProblem(target);"), first = rec.indexOf("Object.assign(state, { target, type, collected: {}");
+  if (stop < 0 || first < 0 || stop > first || !/if \(closed\) \{[^}]*toast\(`Not searched\. \$\{closed\}`, 7000\); return; \}/.test(rec)) fail("a Recon run on a private address is not stopped before it starts");
+  if (!/id="rNotPublic">\$\{ipProblem\(/.test(rec)) fail("the Recon box does not keep the sentence");
+  console.log(wrong ? `${wrong} failed` : `private and reserved addresses: ${ips.length} shared cases pass`);
   if (wrong) process.exit(1);
 }
 
