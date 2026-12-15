@@ -51,7 +51,7 @@ ok(detect("Linus Torvalds") === "name" && ev({ collected: linus.collected, targe
   ok(["notable", "people", "handles", "websearch"].every((t) => TIER_ORDER.includes(t)) && e.items.every((i) => !isFinding(i)), "no row of a name case is a finding");
   const blurb = Object.fromEntries(N.NAME_TIERS.map((t) => [t.id, t.blurb]));
   ok(blurb.handles === "Built from the name. Nothing has been checked: a handle here may not exist, or may belong to someone else.", "the handles blurb");
-  ok(blurb.websearch === "These open a search on another site. The name and anything you typed above go to that site.", "the search group says the name goes to that site");
+  ok(blurb.websearch === "These open a search on another site. The name and anything you typed above go to that site. The directories above do not cover Instagram, X, TikTok, YouTube, Reddit, Facebook or LinkedIn. The searches here do.", "the search group says the name goes to that site, and what the directories do not cover");
   ok(N.NAME_NOTICE === "A name is shared by many people. Everything below is a candidate to look at, not a finding about one person.", "the caveat line");
   eq(N.nameNotices(linus.collected, linus.target)[0], { level: "note", text: N.NAME_NOTICE }, "the caveat is the first notice");
   ok(fx.cases.every((c) => N.nameNotices(c.collected, c.target)[0].text === N.NAME_NOTICE), "the caveat stands above every name case, with or without results");
@@ -192,6 +192,7 @@ ok(detect("Linus Torvalds") === "name" && ev({ collected: linus.collected, targe
   ok(N.nameNotices(dana.collected, dana.target).length === 1, "all answered with rows: only the caveat");
   ok(second(linus).level === "err" && second(linus).title === "1 directory could not be asked." && /OpenAlex \(rate limited\)\. The rows below say nothing about it: unknown, not "nobody there"\./.test(second(linus).text), "rows plus a directory down: says which, and that it is unknown");
   ok(second(kase("nobody")).level === "note" && second(kase("nobody")).title === "No directory had this name." && /Wikidata, GitHub, ORCID, OpenAlex and Bluesky answered, and none lists a person with this name/.test(second(kase("nobody")).text), "all answered, nobody: a clean negative");
+  ok(/That is not "not on the internet": these directories do not cover most social sites\. Check the spelling, or try the handles and searches below\.$/.test(second(kase("nobody")).text), "an empty directory list says it is not an empty internet");
   ok(second(kase("some not asked")).level === "err" && second(kase("some not asked")).title === "No one found in the directories that answered." && /GitHub \(rate limited\) and Bluesky \(The source took too long to answer\.\) could not be asked, so this is not a clean negative/.test(second(kase("some not asked")).text), "nobody, with directories down: not a clean negative");
   ok(second(kase("none answered")).level === "err" && second(kase("none answered")).title === "No directory could be asked." && /unknown, not "nobody has this name"/.test(second(kase("none answered")).text), "none answered: unknown");
   ok(N.nameNotices(kase("request failed").collected, kase("request failed").target).length === 1 && N.nameNotices(kase("old saved case").collected, kase("old saved case").target).length === 1, "a failed request and an old case show the caveat only; the failed source notice says the rest");
@@ -226,7 +227,13 @@ for (const c of [withProfiles(kase("public figure"), "torvalds", "ltorvalds-note
 // ---- search the web ----------------------------------------------------------------------------------
 {
   const s = tierOf(ev(dana), "websearch"), url = (site) => s.find((i) => i.what === site).url;
-  eq(s.map((i) => i.what), ["Google", "Bing", "DuckDuckGo", "LinkedIn", "Facebook", "TruePeopleSearch", "FastPeopleSearch"], "search engines first, then the people-search sites");
+  eq(s.map((i) => i.what), ["Google", "Bing", "DuckDuckGo", "Instagram (through Google)", "X (through Google)", "TikTok (through Google)", "YouTube (through Google)", "Reddit (through Google)", "LinkedIn", "Facebook", "TruePeopleSearch", "FastPeopleSearch"], "search engines first, then the social sites, then the people-search sites");
+  // The social sites have no name search to ask, so each is a search engine query held to that site.
+  const q = (site) => new URL(url(`${site} (through Google)`)).searchParams.get("q");
+  eq([q("Instagram"), q("X"), q("TikTok"), q("YouTube"), q("Reddit")], ['"Dana Whitfield" site:instagram.com', '"Dana Whitfield" (site:x.com OR site:twitter.com)', '"Dana Whitfield" site:tiktok.com', '"Dana Whitfield" site:youtube.com', '"Dana Whitfield" site:reddit.com'], "each social search is the exact name on that site, with no location, employer or keyword");
+  ok(N.SOCIAL_SITES.every((x) => new URL(url(`${x.site} (through Google)`)).hostname === "www.google.com" && s.find((i) => i.what === `${x.site} (through Google)`).meta === `search of ${x.hosts[0]} · sends the name`), "each opens on Google and says what it sends");
+  ok(new Set(s.map((i) => i.key)).size === s.length, "every search row has its own key");
+  { const odd = N.searchLinks('Ann "O\'Neil" site:evil.example', {}).find((l) => l.site === "Instagram (through Google)"); eq(new URL(odd.url).searchParams.get("q"), `"Ann O'Neil site:evil.example" site:instagram.com`, "a typed quote or site: stays inside the phrase"); }
   ok(s.every((i) => i.link_kind === "search" && L.LINK_KINDS.includes("search")), "search rows have a link kind of their own");
   ok(url("Google") === "https://www.google.com/search?q=%22Dana%20Whitfield%22%20Leeds%20%22Northgate%20University%22%20hydrology", "the query is the quoted name plus the qualifiers, percent-encoded");
   ok(new URL(url("Google")).searchParams.get("q") === '"Dana Whitfield" Leeds "Northgate University" hydrology' && new URL(url("DuckDuckGo")).searchParams.get("q") === '"Dana Whitfield" Leeds "Northgate University" hydrology', "it decodes to what was typed");
@@ -255,7 +262,7 @@ for (const c of [withProfiles(kase("public figure"), "torvalds", "ltorvalds-note
 {
   const c = kase("old saved case"), e = ev(c);
   eq([...new Set(e.items.map((i) => i.tier))], ["websearch"], "an old case (only the typed name) still lists the outbound searches");
-  ok(e.items.length === 7 && e.items[5].url === "https://www.truepeoplesearch.com/results?name=Jordan%20Example", "built from the saved name");
+  ok(e.items.length === 12 && e.items[10].url === "https://www.truepeoplesearch.com/results?name=Jordan%20Example", "built from the saved name");
   ok(/No directory was searched for this case/.test(briefText(c)), "and its brief says no directory was searched");
   ok(aiPayloadFor(c.collected, c.target, c.type).name_candidates === undefined && aiPayloadFor(c.collected, c.target, c.type).name_search.name === "Jordan Example", "its AI request is what it always was");
   ok(ev({ collected: {}, target: "Not Searched", type: "name" }).items.length === 0, "a name the server refused has no rows at all: nothing is built from the target box");
@@ -315,7 +322,7 @@ for (const c of [withProfiles(kase("public figure"), "torvalds", "ltorvalds-note
   ok(/## Public figure \(1\)\n_Wikidata lists a person[^\n]+_\n- Linus Torvalds · \[Wikipedia\]\(https:\/\/en\.wikipedia\.org\/wiki\/Linus_Torvalds\) · \[Wikidata\]\(https:\/\/www\.wikidata\.org\/wiki\/Q34253\) · Finnish software engineer \(born 1969\) _\(Wikidata\)_/.test(md), "Markdown: the public figure");
   ok(/## People with this name \(10\)/.test(md) && /- \[Linus Torvalds\]\(https:\/\/github\.com\/torvalds\) · @torvalds · Portland, OR · Linux Foundation · exact name _\(GitHub\)_/.test(md), "Markdown: the candidates as the ledger lists them");
   ok(/## Handles to try \(8\)\n_Built from the name\. Nothing has been checked[^\n]+_\n- linustorvalds · given name \+ family name _\(built from the name\)_/.test(md), "Markdown: handles, with their warning");
-  ok(/## Search the web \(7\)\n_These open a search on another site\. The name and anything you typed above go to that site\._\n- \[Google\]\(https:\/\/www\.google\.com\/search\?q=%22Linus%20Torvalds%22\)/.test(md), "Markdown: the outbound searches, labelled");
+  ok(/## Search the web \(12\)\n_These open a search on another site\. The name and anything you typed above go to that site\. The directories above do not cover [^\n]+ The searches here do\._\n- \[Google\]\(https:\/\/www\.google\.com\/search\?q=%22Linus%20Torvalds%22\)/.test(md), "Markdown: the outbound searches, labelled");
   ok(md.indexOf("## Public figure") < md.indexOf("## People with this name") && md.indexOf("## People with this name") < md.indexOf("## Handles to try") && md.indexOf("## Handles to try") < md.indexOf("## Search the web"), "Markdown: same order as the screen");
   ok(!md.includes(String.fromCharCode(0x2014)), "Markdown: no em dash");
 

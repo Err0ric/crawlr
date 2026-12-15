@@ -339,3 +339,19 @@ Known limits of PR 9:
 - Even a good run misses 15 to 29% of Maigret's sites here. The card says so; the sites are not asked again.
 - Sherlock was not measured for the same thing. It may have the same silent gap.
 - "Try again" was clicked through in a local browser with the server's answers replaced by recorded shapes, not against the live sources.
+
+## PR 10: what a name search does not cover
+
+Raised by the owner: a name search for someone with a large presence online "didn't bring up anything". No name of a real person was run to check it; this is from reading the code.
+
+- **Cause.** A name is asked of Wikidata, GitHub (profile name), ORCID, OpenAlex and Bluesky. None of the large social sites offers a free name search without an account, and the repo does not scrape them, so a person who is not a researcher, a developer or on Bluesky comes back empty. The empty answer read as "nothing about this person", which it never was.
+- **Already there.** The case ends with a "Search the web" group: Google, Bing, DuckDuckGo, LinkedIn, Facebook and two people-search sites, each opened only on a click.
+- **Added.** Five more rows in that group, one each for Instagram, X, TikTok, YouTube and Reddit. Each is a Google search for the exact name held to that site, built by `dorkQuery`, with no location, employer or keyword in it. Nothing is requested until the row is clicked.
+- **Said on the page.** The group's lead now says which sites the directories do not cover, and the "No directory had this name" notice says that this is not "not on the internet".
+
+Known limits of PR 10:
+
+- CrawlR still does not read any of these sites for a name. The rows are searches the investigator runs by hand, and their results are not in the ledger, the brief or the report.
+- A search engine source that CrawlR asks itself would close the gap. Every one found needs a key or a paid plan, so it is a decision for the owner and was not added.
+- The links were checked for their text only. No search was opened.
+
