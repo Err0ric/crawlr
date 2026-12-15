@@ -1,0 +1,24 @@
+{
+  "_note": "Shape of Brave Search's web search answer (api.search.brave.com/res/v1/web/search), written from its API reference. Every name, handle and address is invented.",
+  "Instagram": {"type": "search", "query": {"original": "\"Sam Example\" site:instagram.com", "more_results_available": false}, "web": {"type": "search", "results": [
+    {"type": "search_result", "subtype": "generic", "title": "Sam Example (@sam.example) • Instagram photos and videos", "url": "https://www.instagram.com/sam.example/", "description": "1,204 Followers, 310 Following. Lives in Springfield. Call 555-0100.", "thumbnail": {"src": "https://imgs.search.brave.com/abc"}, "profile": {"name": "Instagram", "img": "https://imgs.search.brave.com/fav"}, "age": "2 days ago"},
+    {"type": "search_result", "title": "Sam Example on Instagram: a post", "url": "https://www.instagram.com/p/Cabc123/", "description": "a post"},
+    {"type": "search_result", "title": "Sam <strong>Example</strong>\n second line", "url": "https://instagram.com/samexample_?hl=en#top", "description": "x"},
+    {"type": "search_result", "title": "duplicate", "url": "https://www.instagram.com/Sam.Example", "description": "x"},
+    {"type": "search_result", "title": "Explore", "url": "https://www.instagram.com/explore/", "description": "x"},
+    {"type": "search_result", "title": "Elsewhere", "url": "https://evil.example/instagram.com/sam.example", "description": "x"},
+    {"type": "search_result", "title": "Odd", "url": "javascript:alert(1)", "description": "x"},
+    "not an object"
+  ]}},
+  "X": {"type": "search", "web": {"results": [
+    {"title": "Sam Example (@sam_ex) / X", "url": "https://twitter.com/sam_ex", "description": "bio text"},
+    {"title": "a post", "url": "https://x.com/sam_ex/status/123", "description": "x"}
+  ]}},
+  "TikTok": {"type": "search", "web": {"results": []}},
+  "YouTube": {"type": "search", "query": {"original": "x"}},
+  "Reddit": {"type": "search", "web": {"results": [{"title": "overview for sam-ex", "url": "https://old.reddit.com/user/sam-ex/", "description": "x"}]}},
+  "LinkedIn": {"type": "search", "web": {"results": [{"title": "Sam Example - Springfield | LinkedIn", "url": "https://uk.linkedin.com/in/sam-example-1a2b3c", "description": "x"}]}},
+  "bad_key": {"type": "ErrorResponse", "error": {"code": "SUBSCRIPTION_TOKEN_INVALID", "status": 422, "detail": "The provided API key is invalid."}},
+  "rate_limited": {"type": "ErrorResponse", "error": {"code": "RATE_LIMITED", "status": 429, "detail": "Request rate limit exceeded for plan"}},
+  "spent": {"type": "ErrorResponse", "error": {"code": "CREDIT_EXHAUSTED", "status": 402, "detail": "Insufficient credit"}}
+}

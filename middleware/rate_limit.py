@@ -48,6 +48,7 @@ RATE_LIMITS = {
     "/api/recon/commit-emails": (10, 60),    # one account on GitLab, Codeberg or Gitea.com per click: at most 5 requests, cached for a day
     "/api/recon/adult-check": (10, 60),      # opt-in: up to 7 fetches plus a canary per call, 300 KB each, cached for a day
     "/api/recon/verify-links": (12, 60),     # up to 25 page fetches per call, 300 KB each, cached for a day
+    "/api/recon/social-search": (3, 60),     # the caller's own Brave key: 6 requests per call, on a click only. The page also stops at 10 a session
     "/api/recon/name-search": (6, 60),       # 6 requests to 5 public APIs per call; GitHub search allows 10 a minute
     # GitHub's keyless allowances belong to the whole server, not to one visitor: 10 searches a
     # minute and 60 other API calls an hour. One visitor at the limit may spend at most about

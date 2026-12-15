@@ -1640,3 +1640,7 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 @media (max-width: 760px) { .route-grid.tools { grid-template-columns: 1fr; } }
 @media print { .own-act, .own-busy, .own-ask { display: none !important; } }
 #imgOut .verdict .v { text-transform: none; font-size: var(--fs-3); }
+
+/* Social site search on a name case: rows of profile pages inside its notice. */
+.notice .social-rows { list-style: none; padding-left: 0; }
+.notice .social-rows li { margin: 6px 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
