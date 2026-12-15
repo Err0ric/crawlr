@@ -351,7 +351,9 @@ export const readEmailAccounts = memo((raw) => {
     const down = s.state === "failed" || s.state === "rate_limited";
     sources[id] = { state: s.state, ...Object.fromEntries(["total", "seen", "skipped", "count", "retry_after"].filter((k) => int(s[k]) !== null).map((k) => [k, int(s[k])])), ...(s.incomplete === true ? { incomplete: true } : {}), ...(s.only_skipped === true ? { only_skipped: true } : {}), ...(!down && line(s.note, 300) ? { note: line(s.note, 300) } : {}), ...(down ? { error: line(s.error, 200), error_code: line(s.error_code, 40), error_detail: line(s.error_detail, 200) } : {}) };
   }
-  return { email: email(raw.email), cached: raw.cached === true, accounts, unattributed: un.commits_seen ? un : null, keys: raw.keys.slice(0, 10).map(readKey).filter(Boolean), sources };
+  // A saved answer in which a lookup did not answer: how old it is and when it may be asked again.
+  const saved = raw.cached === true && raw.cached_incomplete === true ? { saved: { age: int(raw.cached_age) ?? 0, kept_for: int(raw.cached_for) ?? 0, retry_in: int(raw.retry_in) ?? 0 } } : {};
+  return { email: email(raw.email), cached: raw.cached === true, ...saved, accounts, unattributed: un.commits_seen ? un : null, keys: raw.keys.slice(0, 10).map(readKey).filter(Boolean), sources };
 });
 export const lookupName = (id) => (Object.hasOwn(LOOKUPS, id) ? LOOKUPS[id] : String(id));
 // GitHub returned commits for the address and none could be counted. That is not "no commits".

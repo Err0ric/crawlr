@@ -25,6 +25,9 @@ names inside commits and user IDs are self-declared and stay labeled as such; an
 carries the address is still not proof of who types on it.
 
 A complete answer is cached for a day, one with a source that did not answer for ten minutes.
+The second kind says so when it is served again: `cached_incomplete`, with how old it is and how
+long it is kept. `fresh=True` asks again in place of such an answer once it is thirty seconds old.
+A complete cached answer is never asked again.
 """
 
 import asyncio
@@ -43,8 +46,9 @@ log = get_logger(__name__)
 SOURCE_TIMEOUT = 8.0
 CACHE_TTL_OK = int(os.getenv("EMAIL_ACCOUNTS_CACHE_TTL", "86400"))
 CACHE_TTL_PARTIAL = 600     # a source did not answer: keep it only long enough to stop a retry loop
+FRESH_AFTER = 30            # an incomplete answer may be asked again, on request, once it is this old
 CACHE_MAX = 500
-_cache: "OrderedDict[str, tuple[float, dict]]" = OrderedDict()   # address -> (expires_at, result)
+_cache: "OrderedDict[str, tuple[float, dict, float, bool]]" = OrderedDict()   # address -> (expires_at, result, stored_at, complete)
 
 SOURCES = ("github_commits", "github_users", "openpgp")
 
@@ -54,20 +58,28 @@ def clear_cache_for_tests() -> None:
     github.clear_quota_for_tests()
 
 
-def _cache_get(key: str) -> dict | None:
+def _cache_get(key: str, fresh: bool = False) -> dict | None:
     hit = _cache.get(key)
     if not hit:
         return None
-    expires, val = hit
-    if time.time() > expires:
+    expires, val, stored, complete = hit
+    now = time.time()
+    if now > expires:
         _cache.pop(key, None)
         return None
+    if complete:
+        _cache.move_to_end(key)
+        return {**val, "cached": True}
+    if fresh and now - stored >= FRESH_AFTER:
+        return None                 # asked for again, and old enough that this is not a loop
     _cache.move_to_end(key)
-    return val
+    # A saved answer in which a source did not answer says that it is one, and until when.
+    return {**val, "cached": True, "cached_incomplete": True, "cached_age": int(now - stored), "cached_for": max(0, int(expires - now)),
+            "retry_in": max(0, int(stored + FRESH_AFTER - now))}
 
 
-def _cache_put(key: str, val: dict, ttl: int) -> None:
-    _cache[key] = (time.time() + ttl, val)
+def _cache_put(key: str, val: dict, ttl: int, complete: bool = True) -> None:
+    _cache[key] = (time.time() + ttl, val, time.time(), complete)
     _cache.move_to_end(key)
     while len(_cache) > CACHE_MAX:
         _cache.popitem(last=False)
@@ -98,11 +110,11 @@ def merge_accounts(from_commits: list[dict], from_profiles: list[dict]) -> list[
     return list(rows.values())
 
 
-async def run_email_accounts(email: str) -> dict:
+async def run_email_accounts(email: str, fresh: bool = False) -> dict:
     key = email.casefold()
-    cached = _cache_get(key)
+    cached = _cache_get(key, fresh)
     if cached is not None:
-        return {**cached, "email": email, "cached": True}
+        return {**cached, "email": email}
 
     no_commits = {"accounts": [], "unattributed": github_email.read_commits({}, email)["unattributed"]}
     async with httpx.AsyncClient(timeout=SOURCE_TIMEOUT) as client:
@@ -128,7 +140,7 @@ async def run_email_accounts(email: str) -> dict:
         "accounts": len(result["accounts"]), "keys": len(result["keys"]),
         "unattributed_commits": result["unattributed"]["commits_seen"],
     })
-    _cache_put(key, result, CACHE_TTL_OK if complete else CACHE_TTL_PARTIAL)
+    _cache_put(key, result, CACHE_TTL_OK if complete else CACHE_TTL_PARTIAL, complete)
     return result
 
 

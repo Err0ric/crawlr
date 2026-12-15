@@ -151,11 +151,21 @@ def adult_db_file() -> str:
     return adult_sites.MAIGRET_DATA if os.path.isfile(adult_sites.MAIGRET_DATA or "") else ""
 
 
+# How many sites Maigret asks at once (its own default). Measured on 2026-12-15 at 20, 40 and
+# 100: the count made no difference. At each, the first run after a pause reached most sites and
+# the next run, started straight after, failed nearly every name lookup. What runs out is the
+# resolver's allowance for some 500 different names in a quarter of a minute, not the number
+# asked in the same instant. So the default stays, and a run that reached almost nothing is
+# reported as failed (unreached below). MAIGRET_CONNECTIONS changes the count.
+CONNECTIONS = max(1, min(int(os.getenv("MAIGRET_CONNECTIONS", "100")), 100))
+
+
 def _base_command(tmpdir: str, db_file: str) -> list[str]:
     return [
         "maigret",
         "-J", "simple",
         "--timeout", "10",
+        "-n", str(CONNECTIONS),
         "--no-color",
         "--no-progressbar",
         "--no-recursion",
@@ -188,6 +198,35 @@ def build_adult_command(username: str, tmpdir: str, db_file: str | None = None) 
 
 _SITE_COUNT = re.compile(r"Starting a search on top (\d+) sites")
 _ERROR_LINE = re.compile(r"^\[\?\] (.{1,80}?): (?!https?://)", re.M)
+
+
+# Maigret's own summary of what went wrong, one line per kind of error:
+#   [!] Too many errors of type "Connecting failure (DNS)" (87.43%). ...
+_TOO_MANY = re.compile(r'Too many errors of type "([^"\n]{1,80})" \((\d{1,3}(?:\.\d+)?)%\)')
+# From this share of sites up, the run says nothing about the handle: it is a failed source.
+UNREACHED_FAILS = 50.0
+
+
+def unreached(stdout: str) -> dict | None:
+    """How much of the run never reached its sites, from Maigret's own summary lines:
+    {"percent": 99.8, "dns": 87.4, "kinds": [...]} or None when it reported no such thing.
+    A site that could not be reached is unknown. It is never "no account"."""
+    kinds = {}
+    for kind, pct in _TOO_MANY.findall(stdout or ""):
+        kinds[kind] = max(kinds.get(kind, 0.0), min(float(pct), 100.0))
+    if not kinds:
+        return None
+    return {"percent": round(min(sum(kinds.values()), 100.0), 1), "dns": round(sum(v for k, v in kinds.items() if "dns" in k.lower()), 1), "kinds": sorted(kinds)}
+
+
+def unreached_failure(gap: dict) -> dict:
+    """The error fields of a run in which most sites were never reached."""
+    dns = gap["dns"] >= gap["percent"] / 2
+    return error_fields(
+        code="dns" if dns else "unreachable",
+        message=f"Maigret could not reach {gap['percent']:g}% of its sites" + (", most of them because a name lookup failed" if dns else "")
+                + ". That says nothing about this handle. Try again in a few minutes.",
+        detail="; ".join(gap["kinds"])[:200])
 
 
 def _sites_checked(stdout: str) -> int | None:
@@ -354,9 +393,13 @@ async def _run_maigret_impl(username: str, nsfw: bool = False, adult_only: bool 
             raw, stdout, failed = await _run_pass(build_command(username, tmpdir), tmpdir, timeout)
         if failed:
             return {**empty, **failed}
+        gap = unreached(stdout)
+        if gap and gap["percent"] >= UNREACHED_FAILS:
+            # Most sites were never reached. "0 accounts" from such a run would be a guess.
+            return {**empty, "sites_checked": _sites_checked(stdout) or 0, "unreached_percent": gap["percent"], **unreached_failure(gap)}
         results = _rows(raw, username, False)
         sites_checked = _sites_checked(stdout)
-        adult = {"adult_checked": 0, "adult_errors": []}
+        adult = {"adult_checked": 0, "adult_errors": [], **({"unreached_percent": gap["percent"]} if gap else {})}
     else:
         # The adult pass: the adult and dating tags only, with its own time limit. A failure is
         # returned both as this answer's error and under the adult_ keys the page reads.
@@ -365,6 +408,8 @@ async def _run_maigret_impl(username: str, nsfw: bool = False, adult_only: bool 
                 raw, stdout, failed = await _run_pass(build_adult_command(username, tmpdir), tmpdir, adult_timeout)
         except Exception as e:  # noqa: BLE001 - reported as a failed pass, never raised
             raw, stdout, failed = None, "", error_fields(e, detail=type(e).__name__)
+        if not failed and (unreached(stdout) or {}).get("percent", 0) >= UNREACHED_FAILS:
+            failed = unreached_failure(unreached(stdout))
         if failed:
             return {**empty, **failed, **{f"adult_{k}": v for k, v in failed.items()}}
         # Only adult and dating rows are taken from this pass, whatever it returned.

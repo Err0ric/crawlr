@@ -20,7 +20,7 @@ import { buildCaseFile } from "./casefile.js";
 import { readSimilar, readProbe, similarBase, probeStatus, similarBlurb } from "./similar.js";
 import { readPick } from "./identity.js";
 import { readCasework, readSteps, setStep, extendTrail, trailView, selfAuditOn, setSelfAudit, CASEWORK_KEYS } from "./casework.js";
-import { readDeep, readArchive, readArchives, archivable, archiveView, readCommitEmail, readCommitEmails, commitEmailsView, readPostActivity, readPostActivities, postActivityView, readArchiveDiff, readArchiveDiffs, archiveDiffView, COMMIT_EMAILS_SOURCE, POST_ACTIVITY_SOURCE, ARCHIVE_SOURCE, profileSourcesText, emailAccountsText, activityView, DEEP_READERS, PROFILE_SOURCE, PROFILE_SOURCE_DESC, EMAIL_ACCOUNTS_SOURCE, EMAIL_ACCOUNTS_DESC, ACTIVITY_SOURCE } from "./deep.js";
+import { readEmailAccounts, readDeep, readArchive, readArchives, archivable, archiveView, readCommitEmail, readCommitEmails, commitEmailsView, readPostActivity, readPostActivities, postActivityView, readArchiveDiff, readArchiveDiffs, archiveDiffView, COMMIT_EMAILS_SOURCE, POST_ACTIVITY_SOURCE, ARCHIVE_SOURCE, profileSourcesText, emailAccountsText, activityView, DEEP_READERS, PROFILE_SOURCE, PROFILE_SOURCE_DESC, EMAIL_ACCOUNTS_SOURCE, EMAIL_ACCOUNTS_DESC, ACTIVITY_SOURCE } from "./deep.js";
 import { personTimeline } from "./timeline.js";
 import { activityViewHtml } from "./renderers.js";
 import { selfAudit, selfAuditText, SELF_AUDIT_TITLE, SELF_AUDIT_NOTE } from "./selfaudit.js";
@@ -816,6 +816,7 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-open-report]");
   if (b && b.dataset.openReport === "summary" && !$("#reportSection").hidden) { $("#reportBody").hidden = false; $("#reportSection").scrollIntoView({ behavior: "smooth", block: "start" }); $("#reportSection").focus({ preventScroll: true }); }
   else if (b) openReport(b.dataset.openReport);
+  if (e.target.closest('[data-retry-source="emailAccounts"]')) retryEmailAccounts();
   if (e.target.id === "deepDiveBtn") confirmDeepDive();
   if (e.target.id === "invAiRun") runAi();
   if (e.target.id === "invAiCopy") copyPrompt("/api/analyze/prompt", aiPayload());
@@ -918,6 +919,24 @@ async function runDeepDive(urls) {
     log.set(row, `Profile scrape: ${err.detail || err.message}`, "err", err.raw);
     toast(err.detail || err.message, 5000);
   } finally { lookBusy.delete("deep"); if (same() && !state.running) renderLedger({ keep: true }); }
+}
+
+// "Try again" on the accounts and keys card, when it shows a saved answer in which a lookup did
+// not answer. One request, on a click, for the address of the case on screen. The server asks its
+// sources again only when the saved answer is incomplete and at least half a minute old;
+// otherwise the same saved answer comes back, and the card says so again.
+let retrying = false;
+async function retryEmailAccounts() {
+  if (retrying || state.running || state.type !== "email" || !state.target || !readEmailAccounts(state.collected.emailAccounts)?.saved) return;
+  retrying = true;
+  log.open?.();
+  const before = state.collected.emailAccounts;
+  const data = await runSource(`${EMAIL_ACCOUNTS_SOURCE} (asked again)`, "/api/recon/email-accounts", { email: state.target, fresh: true }, {}, "emailAccounts");
+  // A request that failed outright keeps the saved answer: it is still the best this case has.
+  if (!data || sourceOutcome(state.collected.emailAccounts).state === "error") state.collected.emailAccounts = before;
+  else if (readEmailAccounts(data)?.saved) toast("Still the saved answer. It can be asked again half a minute after it was saved.", 5000);
+  retrying = false;
+  renderLedger(); renderSourceCards(); saveHistory();
 }
 
 // ---- the run --------------------------------------------------------------------

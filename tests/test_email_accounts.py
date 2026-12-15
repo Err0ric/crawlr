@@ -672,3 +672,81 @@ def test_the_key_lookup_never_raises_whatever_the_reader_meets(monkeypatch):
     monkeypatch.setattr(pgp, "_lookup", worse)
     out = asyncio.run(direct())
     assert out["state"] == "failed" and out["error_detail"] == "RecursionError" and EMAIL not in json.dumps(out)
+
+
+# ---- a saved answer in which a source did not answer -----------------------------------------
+
+def down(source_name):
+    def override(source, request):
+        if source == source_name:
+            raise httpx.ConnectError("no route")
+    return override
+
+
+def test_a_saved_incomplete_answer_says_that_it_is_one(monkeypatch):
+    replay(monkeypatch, override=down("openpgp"))
+    first = run()
+    assert first["cached"] is False and "cached_incomplete" not in first and first["sources"]["openpgp"]["state"] == "failed"
+    calls = []
+    replay(monkeypatch, calls)                    # the source is back, but the saved answer is served
+    again = run()
+    assert calls == [] and again["cached"] is True and again["cached_incomplete"] is True
+    assert again["sources"]["openpgp"]["state"] == "failed"
+    assert 0 <= again["cached_age"] <= 2 and ea.CACHE_TTL_PARTIAL - 3 <= again["cached_for"] <= ea.CACHE_TTL_PARTIAL
+    assert ea.FRESH_AFTER - 3 <= again["retry_in"] <= ea.FRESH_AFTER
+
+
+def test_try_again_is_refused_while_the_saved_answer_is_new(monkeypatch):
+    replay(monkeypatch, override=down("openpgp"))
+    run()
+    calls = []
+    replay(monkeypatch, calls)
+    out = asyncio.run(ea.run_email_accounts(EMAIL, fresh=True))
+    assert calls == [] and out["cached_incomplete"] is True and out["retry_in"] > 0      # no retry loop
+
+
+def test_try_again_asks_again_once_it_is_half_a_minute_old(monkeypatch):
+    replay(monkeypatch, override=down("openpgp"))
+    run()
+    clock = [ea.time.time()]
+    monkeypatch.setattr(ea.time, "time", lambda: clock[0])
+    clock[0] += ea.FRESH_AFTER + 1
+    calls = []
+    replay(monkeypatch, calls)
+    assert run()["cached_incomplete"] is True and calls == []                            # without the flag: still saved
+    out = asyncio.run(ea.run_email_accounts(EMAIL, fresh=True))
+    assert len(calls) == 3 and out["cached"] is False and "cached_incomplete" not in out
+    assert out["sources"]["openpgp"]["state"] in ("ok", "none")
+    # The complete answer replaces the incomplete one, and is not asked again whatever is sent.
+    calls.clear()
+    again = asyncio.run(ea.run_email_accounts(EMAIL, fresh=True))
+    assert calls == [] and again["cached"] is True and "cached_incomplete" not in again
+
+
+def test_a_saved_incomplete_answer_expires_after_ten_minutes(monkeypatch):
+    replay(monkeypatch, override=down("openpgp"))
+    run()
+    clock = [ea.time.time() + ea.CACHE_TTL_PARTIAL + 1]
+    monkeypatch.setattr(ea.time, "time", lambda: clock[0])
+    calls = []
+    replay(monkeypatch, calls)
+    assert run()["cached"] is False and len(calls) == 3
+
+
+def test_the_route_passes_try_again_through(monkeypatch):
+    from fastapi.testclient import TestClient
+    import middleware.rate_limit as rl
+    import routers.recon_people as people
+    from main import app
+    seen = []
+
+    async def fake(email, fresh=False):
+        seen.append((email, fresh))
+        return {"email": email}
+
+    monkeypatch.setattr(people, "run_email_accounts", fake)
+    monkeypatch.setitem(rl.RATE_LIMITS, "/api/recon/email-accounts", (1000, 60))
+    client = TestClient(app, client=("203.0.113.86", 50000))
+    assert client.post("/api/recon/email-accounts", json={"email": EMAIL}).status_code == 200
+    assert client.post("/api/recon/email-accounts", json={"email": EMAIL, "fresh": True}).status_code == 200
+    assert seen == [(EMAIL, False), (EMAIL, True)]
