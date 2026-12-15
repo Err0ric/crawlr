@@ -187,7 +187,9 @@ const CARDS = {
       + (rb?.interesting?.length ? details(`Paths in robots.txt worth a look (${rb.interesting.length})`, `<div class="mono rows">${rb.interesting.map((x) => h`<div>${x}</div>`).join("")}</div>`) : ""));
   },
   certs: (d) => {
-    const s = d.ct_summary; if (!s) return "";
+    const s = d.ct_summary;
+    // crt.sh could not be read: the history is unknown, which is not the same as no certificates.
+    if (!s) return d.ct_failed === true ? card("Certificate history", tag("failed", "bad"), muted("Certificate logs (crt.sh) could not be read, so this run says nothing about past certificates. crt.sh is often slow or busy: run again in a minute.") + kv([["Check", chk(evidenceUrl.crtsh(domainOf()), "Certificate logs at crt.sh")]])) : "";
     return card("Certificate history", tag(`${fmtNum(s.total)} logged`) + " " + tag(`${fmtNum(s.active)} valid`, "ok"),
       kv([["First issued", esc(s.first_issued)], ["Latest", esc(s.last_issued)], ["Wildcards", esc(s.wildcards)], ["Issuers", (s.issuers || []).slice(0, 5).map((i) => h`${i.name} <span class="dim">${i.count}</span>`).join("<br>")], ["Check", chk(evidenceUrl.crtsh(domainOf()), "Certificate logs at crt.sh")]])
       + (s.by_year?.length > 1 ? `<p class="muted small">Certificates issued per year</p>${bars(s.by_year.slice(-12))}` : "")
@@ -220,7 +222,8 @@ const CARDS = {
     const finds = (Array.isArray(d.findings) ? d.findings : []).filter((f) => f && typeof f === "object");
     const wildTag = w.state === "yes" ? " " + tag("wildcard DNS") + " " + tag(`${fmtNum(w.suppressed)} guessed ${w.suppressed === 1 ? "name" : "names"} left out`) : w.state === "unknown" ? " " + tag("wildcard DNS not checked") : w.state === "no" ? " " + tag("no wildcard DNS") : "";
     return card("Subdomains", tag(`${fmtNum(subs.length)} found`) + (d.ct_found ? " " + tag(`${fmtNum(d.ct_found)} from CT`) : "") + wildTag,
-      (finds.length ? findingList(finds) : w.state === "yes" || w.state === "unknown" ? h`<p class="card-lead">${wildcardText(w)}</p>` : "")
+      (d.ct_failed === true ? h`<p class="card-lead" data-ct-failed>Certificate logs (crt.sh) could not be read. Names that only a certificate would show are missing from this list, so it may be short.</p>` : "")
+      + (finds.length ? findingList(finds) : w.state === "yes" || w.state === "unknown" ? h`<p class="card-lead">${wildcardText(w)}</p>` : "")
       + (w.state === "yes" ? kv([["Wildcard", mono(w.name)], ["Points at", w.cnames.map(mono).join("<br>")], ["Addresses", w.ips.map(mono).join("<br>")], ["Run by", w.provider ? esc(`${w.provider.name} (${w.provider.kind})`) : ""]]) : "")
       + (subs.length ? `<div style="font-size:var(--fs-1)">${subs.slice(0, 25).map((s) => h`<div>${raw(ev(`https://${s.subdomain}`, s.subdomain))} <span style="color:var(--ink-4)" class="mono">${flat(s.ips).join(", ")}</span>${s.via_wildcard === true ? raw(' <span class="dim">through the wildcard</span>') : ""}</div>`).join("")}${subs.length > 25 ? h`<div style="color:var(--ink-4)">+${subs.length - 25} more in the ledger</div>` : ""}</div>` : muted(w.state === "yes" ? "Nothing this run could read names a host under this domain." : "Answered, nothing found."))
       + (w.suppressedNames.length ? details(`Guessed names left out (${w.suppressedNames.length})`, `<p class="muted small">Each of these resolved, but only with the wildcard's answer, and nothing this run could read names it. They are not listed as subdomains.</p><div class="mono rows">${w.suppressedNames.map((x) => h`<div>${x}</div>`).join("")}</div>`) : "")

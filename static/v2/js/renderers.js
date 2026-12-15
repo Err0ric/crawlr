@@ -52,9 +52,16 @@ export function harvestCard(d) {
   if (d?.skipped) return card("Domain harvest", tag("skipped"), h`<p style="color:var(--ink-3);font-size:var(--fs-1)">${d.message}</p>`);
   if (d?.error) return errorCard("Domain harvest", d);
   const em = d?.emails || [], ho = d?.hosts || [], hs = d?.host_sources || {};
-  const srcRows = Object.entries(d?.sources || {}).map(([n, r]) => h`<span class="tag ${r.error ? "" : "ok"}" title="${r.error || `${r.hosts ?? 0} hosts${r.emails ? `, ${r.emails} emails` : ""}`}">${n}${r.error ? " ✕" : ` ${r.hosts ?? 0}`}</span>`).join(" ");
+  const srcs = Object.entries(d?.sources && typeof d.sources === "object" ? d.sources : {}).filter(([, r]) => r && typeof r === "object");
+  const srcRows = srcs.map(([n, r]) => h`<span class="tag ${r.error ? "" : "ok"}" title="${r.error || `${r.hosts ?? 0} hosts${r.emails ? `, ${r.emails} emails` : ""}`}">${n}${r.error ? " ✕" : ` ${r.hosts ?? 0}`}</span>`).join(" ");
+  // Each source that did not answer, with why. A failed source is unknown, not empty.
+  const failedRows = srcs.filter(([, r]) => r.error).map(([n, r]) => h`<div><b>${n}</b> ${String(r.error)}</div>`).join("");
+  // A source that was taken off the list says so here, with the reason.
+  const removed = Object.entries(d?.removed_sources && typeof d.removed_sources === "object" ? d.removed_sources : {}).filter(([, why]) => typeof why === "string").slice(0, 5).map(([n, why]) => h`<div><b>${n}</b> ${why.slice(0, 200)}</div>`).join("");
   return card("Domain harvest", tag(`${fmtNum(d?.total_hosts ?? ho.length)} hosts · ${fmtNum(em.length)} emails`, em.length ? "ok" : ""),
     (srcRows ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px">${srcRows}</div>` : "")
+    + (failedRows ? `<details class="lg-detail" data-harvest-failed style="font-size:var(--fs-0);margin-bottom:8px"><summary style="cursor:pointer;color:var(--ink-3)">${srcs.filter(([, r]) => r.error).length} of ${srcs.length} sources did not answer</summary><div style="margin-top:6px">${failedRows}</div></details>` : "")
+    + (removed ? `<div class="muted small" data-harvest-removed style="margin-bottom:8px">${removed}</div>` : "")
     + (em.length ? `<div class="mono" style="font-size:var(--fs-0);margin-bottom:8px">${em.map(esc).join("<br>")}</div>` : "")
     + (ho.length ? `<details style="font-size:var(--fs-0)"><summary style="cursor:pointer;color:var(--ink-3)">Hostnames (${fmtNum(ho.length)})</summary><div class="mono" style="margin-top:6px;max-height:260px;overflow:auto">${ho.slice(0, 300).map((x) => `${esc(x)} <span style="color:var(--ink-4)">${esc((hs[x] || []).join(", "))}</span>`).join("<br>")}</div></details>` : "")
     + (!em.length && !ho.length ? h`<p class="muted">Answered, nothing found: no public source returned anything for this domain.</p>` : ""));

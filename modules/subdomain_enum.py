@@ -398,6 +398,8 @@ async def run_subdomains(domain: str) -> dict:
         "checked": len(COMMON_SUBDOMAINS),
         "ct_found": ct_count,
         "ct_entries": ct_entries[:400],
+        # True when crt.sh could not be read: the certificate names and history are unknown, not empty.
+        "ct_failed": bool(ct_failed),
         "ct_summary": summarize_certificates(ct_entries, {f["subdomain"] for f in found if f["ips"]}),
         "subdomains": found,
         "wildcard": wildcard,

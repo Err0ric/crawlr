@@ -10,13 +10,16 @@ Sources
   HackerTarget  passive DNS host search
   RapidDNS      passive DNS (HTML)
   URLScan       public scan results
-  AlienVault    OTX passive DNS
-  Anubis        subdomain database
+  Anubis        subdomain database (AnubisDB, at the host its README documents)
   Wayback       archived URLs (hosts, plus any addresses that appear in them)
 
 Every source is best-effort: a slow, rate-limited or failed source is
 reported in `sources` and skipped, never fatal. Response shape is backward
 compatible with the old module: {domain, hosts[], emails[], ...}.
+
+AlienVault OTX was a source until December 2026. Its passive DNS endpoint now answers
+403 "Authentication required" without an account key, so it was removed from this keyless
+list. `removed_sources` says so in the answer, and the card shows it.
 """
 
 import asyncio
@@ -27,6 +30,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 import httpx
 
+from core.errors import MESSAGES, error_fields
 from core.logging import get_logger
 from core.subprocess_guard import log_result
 from modules.crtsh import fetch_crtsh
@@ -115,10 +119,6 @@ def parse_urlscan(payload: dict, domain: str) -> set[str]:
     return out
 
 
-def parse_otx(payload: dict, domain: str) -> set[str]:
-    return {h for h in (_clean_host(r.get("hostname", ""), domain) for r in (payload or {}).get("passive_dns", []) or []) if h}
-
-
 def parse_anubis(payload: list, domain: str) -> set[str]:
     return {h for h in (_clean_host(x, domain) for x in (payload or []) if isinstance(x, str)) if h}
 
@@ -140,15 +140,13 @@ def parse_wayback(payload: list, domain: str) -> tuple[set[str], set[str]]:
 
 async def _get(client: httpx.AsyncClient, url: str, as_json: bool = True):
     r = await client.get(url, timeout=SOURCE_TIMEOUT)
-    if r.status_code == 429:
-        raise RuntimeError("rate limited")
-    r.raise_for_status()
+    r.raise_for_status()            # core.errors reads the status: 429 and 403 are "rate limited"
     if not as_json:
         return r.text
     try:
         return r.json()
     except json.JSONDecodeError:
-        raise RuntimeError("non-JSON response")
+        raise ValueError("non-JSON response")
 
 
 def _q(d: str) -> str:
@@ -161,9 +159,23 @@ async def _src_certspotter(c, d):  return parse_certspotter(await _get(c, f"http
 async def _src_hackertarget(c, d): return parse_hackertarget(await _get(c, f"https://api.hackertarget.com/hostsearch/?q={_q(d)}", as_json=False), d), set()
 async def _src_rapiddns(c, d):     return parse_rapiddns(await _get(c, f"https://rapiddns.io/subdomain/{_q(d)}?full=1", as_json=False), d), set()
 async def _src_urlscan(c, d):      return parse_urlscan(await _get(c, f"https://urlscan.io/api/v1/search/?q={_q('domain:' + d)}&size=500"), d), set()
-async def _src_otx(c, d):          return parse_otx(await _get(c, f"https://otx.alienvault.com/api/v1/indicators/domain/{_q(d)}/passive_dns"), d), set()
-async def _src_anubis(c, d):       return parse_anubis(await _get(c, f"https://jonlu.ca/anubis/subdomains/{_q(d)}"), d), set()
+async def _src_anubis(c, d):       return parse_anubis(await _get(c, f"https://anubisdb.com/anubis/subdomains/{_q(d)}"), d), set()
 async def _src_wayback(c, d):      return parse_wayback(await _get(c, f"https://web.archive.org/cdx/search/cdx?url={_q('*.' + d + '/*')}&output=json&fl=original&collapse=urlkey&limit=5000"), d)
+
+# Sources that were on this list and are not any more, with the reason shown on the card.
+REMOVED_SOURCES = {
+    "AlienVault OTX": "Removed in December 2026: its passive DNS lookup now needs an account key.",
+}
+
+
+def _failure(exc: BaseException, started: float) -> dict:
+    """One source's failure, in words a person can read. The detail names the kind of error and
+    the HTTP status only: the full text of an httpx error carries the request URL."""
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    fields = error_fields(exc)
+    return {"error": fields["error"], "error_code": fields["error_code"],
+            "error_detail": type(exc).__name__ + (f": HTTP {status}" if status else ""), "ms": int((time.monotonic() - started) * 1000)}
+
 
 SOURCES = {
     "crt.sh": _src_crtsh,
@@ -171,7 +183,6 @@ SOURCES = {
     "HackerTarget": _src_hackertarget,
     "RapidDNS": _src_rapiddns,
     "URLScan": _src_urlscan,
-    "AlienVault OTX": _src_otx,
     "Anubis": _src_anubis,
     "Wayback": _src_wayback,
 }
@@ -202,14 +213,16 @@ async def _run_harvester_impl(domain: str, timeout: float = OVERALL_TIMEOUT) -> 
                 emails.update(mails)
                 report[name] = {"hosts": len(hosts), "emails": len(mails), "ms": int((time.monotonic() - t0) * 1000)}
             except Exception as e:  # each source is best-effort
-                report[name] = {"error": error_fields(e)["error"], "error_detail": f"{type(e).__name__}: {e}"[:160], "ms": int((time.monotonic() - t0) * 1000)}
+                report[name] = _failure(e, t0)
 
         tasks = [asyncio.create_task(one(n, f)) for n, f in SOURCES.items()]
         done, pending = await asyncio.wait(tasks, timeout=timeout)
         for t in pending:
             t.cancel()
+        # Wait for the cancelled ones to finish unwinding, so none is left half-closed.
+        await asyncio.gather(*tasks, return_exceptions=True)
         for n in SOURCES:
-            report.setdefault(n, {"error": "timed out"})
+            report.setdefault(n, {"error": MESSAGES["timeout"], "error_code": "timeout", "error_detail": f"No answer within {timeout:g} s", "ms": int(timeout * 1000)})
 
     hosts_sorted = sorted(host_srcs, key=lambda h: (-len(host_srcs[h]), h))[:MAX_HOSTS]
     ok = [n for n, r in report.items() if "error" not in r]
@@ -224,6 +237,7 @@ async def _run_harvester_impl(domain: str, timeout: float = OVERALL_TIMEOUT) -> 
         "total_emails": len(emails),
         "total": len(host_srcs) + len(emails),
         "sources": report,
+        "removed_sources": dict(REMOVED_SOURCES),
     }
 
 

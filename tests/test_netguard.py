@@ -257,7 +257,7 @@ def test_resolution_is_retried_once(monkeypatch):
     class Record(dict):
         registrar = "R"; creation_date = "2001-01-01"; expiration_date = "2030-01-01"; updated_date = ""; name_servers = []; status = []
 
-    def flaky_whois(domain):
+    def flaky_whois(domain, **options):
         tries.append(domain)
         if len(tries) == 1:
             raise socket.gaierror(8, "nodename nor servname provided, or not known")

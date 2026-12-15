@@ -2,6 +2,7 @@ import hashlib
 import httpx
 
 from core.errors import error_fields
+from core.retry import get_retry
 
 
 async def run_gravatar(email: str, timeout: int = 10) -> dict:
@@ -9,7 +10,7 @@ async def run_gravatar(email: str, timeout: int = 10) -> dict:
     url = f"https://en.gravatar.com/{email_hash}.json"
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            resp = await client.get(url, headers={"User-Agent": "Crawlr/0.1"})
+            resp = await get_retry(client, url, headers={"User-Agent": "Crawlr/0.1"})
             if resp.status_code == 404:
                 return {"email": email, "found": False}
             resp.raise_for_status()

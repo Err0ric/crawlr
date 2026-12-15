@@ -159,7 +159,7 @@ class Reply(dict):
     (None, "no record"),            # the registry answered "DOMAIN NOT FOUND" as an ordinary, empty reply
 ])
 def test_whois_with_no_record_is_an_answer(monkeypatch, raises, detail):
-    def fake(domain):
+    def fake(domain, **options):
         if raises:
             raise raises
         return Reply()
@@ -170,7 +170,7 @@ def test_whois_with_no_record_is_an_answer(monkeypatch, raises, detail):
 
 
 def test_whois_that_broke_is_still_a_failure(monkeypatch):
-    def fake(domain):
+    def fake(domain, **options):
         raise wl.whois.exceptions.WhoisError("Socket not responding")
     monkeypatch.setattr(wl.whois, "whois", fake)
     out = asyncio.run(wl.run_whois("example.com"))
@@ -180,7 +180,7 @@ def test_whois_that_broke_is_still_a_failure(monkeypatch):
 def test_the_routes_return_the_three_answers(monkeypatch):
     use(monkeypatch, {"gone.example": NX, "_dmarc.gone.example": NX})
     monkeypatch.setattr(ep, "_dkim_lookup", lambda domain, selector: {"selector": selector, "found": False})
-    monkeypatch.setattr(wl.whois, "whois", lambda domain: Reply())
+    monkeypatch.setattr(wl.whois, "whois", lambda domain, **options: Reply())
     for path in ("dns", "whois", "email-posture", "dns-depth"):
         monkeypatch.setitem(rl.RATE_LIMITS, f"/api/infra/{path}", (1000, 60))
     client = TestClient(app, client=("203.0.113.81", 50000))

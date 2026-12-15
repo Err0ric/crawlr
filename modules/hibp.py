@@ -20,6 +20,7 @@ from urllib.parse import quote
 import httpx
 
 from core.errors import error_fields
+from core.retry import get_retry
 
 SOURCE = "XposedOrNot"
 CHECK_URL = "https://api.xposedornot.com/v1/check-email/{email}"
@@ -127,7 +128,7 @@ async def run_hibp(email: str, timeout: int = 15) -> dict:
     url = CHECK_URL.format(email=quote(email, safe="@"))
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            resp = await client.get(url, headers=HEADERS)
+            resp = await get_retry(client, url, headers=HEADERS)
             if resp.status_code == 404:
                 return {"email": email, "total": 0, "source": SOURCE, "breaches": [], "details": "ok"}
             resp.raise_for_status()
