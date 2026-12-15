@@ -18,7 +18,7 @@ Every search entry point, run against one input matrix, with the root cause of e
 | R7 private and reserved addresses | open | PR 6 |
 | R12 to R15 outside sources | open | PR 7 |
 | R11 dork quoting | open | PR 8 |
-| R16 letter case changes Sherlock's answer on a few sites | open | its own PR |
+| R16 letter case changes Sherlock's answer on a few sites | **fixed** for the lower-case-only site found so far (Docker Hub) | Sherlock case PR |
 
 | Item | Value |
 |---|---|
@@ -103,7 +103,7 @@ Status: **works**, **partial** (runs, but some of it is wrong or missing), **bro
 | Input | Detected as | Server | What the page does | Status |
 |---|---|---|---|---|
 | `Err0ric` | username | 200 everywhere. Sherlock 21 local and 18 production, Maigret 16 and 18, GitHub found, 4 profile sources, platform check 3 found local and 2 production | Full case | works |
-| `err0ric`, `ERR0RIC` | username | 200, sent as typed | Full case. The 11 against 21 of the first run was the local DNS outage (R15). Rerun twice each with DNS stable: 21 and 21 for `Err0ric`, 19 and 21 for `err0ric`. Three sites answer differently by case (R16) | partial (R16) |
+| `err0ric`, `ERR0RIC` | username | 200, sent as typed | Full case. The 11 against 21 of the first run was the local DNS outage (R15). Rerun twice each with DNS stable: 21 and 21 for `Err0ric`, 19 and 21 for `err0ric`. Three sites answer differently by case (R16) | **fixed in the Sherlock case PR**: `Err0ric` now also finds Docker Hub, 22 accounts in one live run |
 | `  Err0ric  ` | username | 200, trimmed on both sides | Full case | works |
 | `@Err0ric` | username | 200, the `@` is taken off on both sides | Full case | works |
 | `err.0ric`, `err_0ric`, `err-0ric` | username | 200 | Full case (GitHub: not found, as expected) | works |
@@ -201,7 +201,7 @@ Status: **works**, **partial** (runs, but some of it is wrong or missing), **bro
 | R14 | **A transient failure is cached.** `email-accounts` keeps a failed answer for 10 minutes, so one DNS blip makes the source fail for the next ten minutes whatever is typed. By design, but the card does not say the answer is a cached failure | `modules/email_accounts.py` |
 | R15 | **A full run can exhaust the local resolver.** A Sherlock run, a Maigret run and a subdomain check in the same minute made every lookup on the test machine fail for about 75 seconds ("A name lookup failed"), which then failed XposedOrNot, Gravatar, GitHub, keys.openpgp.org and all four hash sources at once. Seen locally only; likely the LAN resolver's own rate limit. Production was not seen to do this, but the tools share one process and one resolver there too | `modules/sherlock.py`, `modules/maigret_mod.py`, `core/dnspool.py` |
 
-| R16 | **Letter case changes Sherlock's answer on a few sites.** The handle is sent as typed. With DNS stable, two runs per spelling: OpenStreetMap and VirusTotal reported the account only for `Err0ric`, and Docker Hub only for `err0ric` (its names are lower case). Envato Forum and Twitch flickered between runs of the same spelling, which is noise, not case. Most sites do not care, so one sweep is right; the few that want one spelling need it per site | `modules/sherlock.py` |
+| R16 | **Letter case changes Sherlock's answer on a few sites.** The handle is sent as typed. With DNS stable, two runs per spelling: OpenStreetMap and VirusTotal reported the account only for `Err0ric`, and Docker Hub only for `err0ric` (its names are lower case). Envato Forum and Twitch flickered between runs of the same spelling, which is noise, not case. Most sites do not care, so one sweep is right; the few that want one spelling need it per site. **Fixed:** the sweep keeps the handle as typed (lower-casing it would lose OpenStreetMap and VirusTotal), and a handle with a capital gets one more short run, lower case, against `LOWER_CASE_SITES` only. A row found that way carries `searched_as`. The list holds one site, on evidence; the page does not show `searched_as` yet (PR 3 uses the same field for name variants) | `modules/sherlock.py` |
 
 ### Outside sources, as seen
 
@@ -246,7 +246,7 @@ Decisions (owner, 2026-12-14):
 2. PR 4 shows a "Domain or username?" prompt for a TLD that is not on the list.
 3. PR 7 may retire OTX or Anubis if the public endpoint is really gone, after checking that it is not rate limiting or a new sign-in requirement. Any free replacement is named here first, and the removal is said on the card or in the changelog.
 4. The responsible-use gate may be accepted in a local browser for click-throughs. Never on production.
-5. R16: the case difference is real, so case is normalized per site, with a test.
+5. R16: the case difference is real, so case is normalized per site, with a test (`tests/test_sherlock_case.py`).
 
 Known limits of PR 1:
 

@@ -73,6 +73,16 @@ URL_FALLBACKS = {
 
 SORT_ORDER = {"major_platform": 0, "normal": 1, "false_positive": 2}
 
+# Sites whose account names are lower case only, so a handle typed with a capital is answered
+# "not found" although the account exists. Almost every site ignores case, and a few keep it
+# (OpenStreetMap, VirusTotal), so the sweep runs once with the handle as typed. For the sites
+# listed here, and only when the handle has a capital, one more short run asks the lower-case
+# spelling; a row it finds says which spelling was asked (`searched_as`).
+# Evidence, 2026-12-14, two runs per spelling with a stable resolver: Docker Hub reported the
+# account for the lower-case spelling only. Add a site only on evidence like that.
+LOWER_CASE_SITES = frozenset({"docker hub"})
+LOWER_CASE_TIMEOUT = 30
+
 
 # --------------------------------------------------------------------------------------
 # Adult and dating sites, and the site file Sherlock is given.
@@ -136,12 +146,22 @@ def site_data(nsfw: bool = False, path: str | None = None) -> dict:
     return {name: entry for name, entry in data.items() if _entry_is_adult(name, entry) == adult_pass}
 
 
-def write_site_file(directory: str, nsfw: bool = False) -> str:
-    """Write the site list for one run into `directory` and return its path."""
+def write_site_file(directory: str, nsfw: bool = False, sites: dict | None = None) -> str:
+    """Write the site list for one run into `directory` and return its path. `sites` is a
+    part of site_data(nsfw) for a run that asks only some of them."""
     path = os.path.join(directory, "crawlr_sites.json")
     with open(path, "w", encoding="utf-8") as fh:
-        json.dump(site_data(nsfw), fh)
+        json.dump(site_data(nsfw) if sites is None else sites, fh)
     return path
+
+
+def lower_case_sites(username: str, found: set[str]) -> dict:
+    """The ordinary sites to ask again with the handle in lower case: the ones that only have
+    lower-case names, when the handle was typed with a capital and the sweep did not find it there."""
+    if username == username.lower():
+        return {}
+    return {name: entry for name, entry in site_data(False).items()
+            if name.strip().lower() in LOWER_CASE_SITES and name.strip().lower() not in found}
 
 
 def build_command(username: str, nsfw: bool = False, site_file: str = "") -> list[str]:
@@ -182,16 +202,45 @@ async def _run_sherlock_impl(username: str, nsfw: bool = False, adult_only: bool
     if not site_data(nsfw):
         # Without the installed site list there is no way to know what would be queried.
         return {"username": username, "results": [], "total": 0, "possible": 0, **mode, **error_fields(code="not_installed")}
+    failed = {"username": username, "results": [], "total": 0, "possible": 0, **mode}
+    results, error = await _sweep(username, nsfw, None, timeout)
+    if error:
+        return {**failed, **error}
+    # One more short run for the sites that only have lower-case names. If it fails, the
+    # sweep's answer stands as it is: those sites then say what they said for the typed spelling.
+    again = {} if nsfw else lower_case_sites(username, {r["site"].strip().lower() for r in results})
+    if again:
+        lowered = username.lower()
+        more, error = await _sweep(lowered, False, again, LOWER_CASE_TIMEOUT)
+        if not error:
+            results.extend({**r, "searched_as": lowered} for r in more if r["site"].strip().lower() in LOWER_CASE_SITES)
+
+    # Sort: major platforms first, then the rest, then known false positives
+    results.sort(key=lambda r: SORT_ORDER.get(r["confidence"], 1))
+    possible = sum(1 for r in results if r["confidence"] != "false_positive")
+
+    return {
+        "username": username,
+        "total": len(results),
+        "possible": possible,
+        "results": results,
+        **mode,
+    }
+
+
+async def _sweep(username: str, nsfw: bool, sites: dict | None, timeout: int) -> tuple[list[dict], dict | None]:
+    """One Sherlock process for one spelling of the handle: (rows, None), or ([], error fields).
+    `sites` narrows the run to part of the site list."""
     with tempfile.TemporaryDirectory() as tmpdir:
         try:
             proc = await asyncio.create_subprocess_exec(
-                *build_command(username, nsfw, write_site_file(tmpdir, nsfw)),
+                *build_command(username, nsfw, write_site_file(tmpdir, nsfw, sites)),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=tmpdir,
             )
         except FileNotFoundError:
-            return {"username": username, "results": [], "total": 0, "possible": 0, **mode, **error_fields(code="not_installed")}
+            return [], error_fields(code="not_installed")
         try:
             stdout, stderr = await asyncio.wait_for(
                 proc.communicate(), timeout=timeout
@@ -199,7 +248,7 @@ async def _run_sherlock_impl(username: str, nsfw: bool = False, adult_only: bool
         except asyncio.TimeoutError:
             proc.kill()
             await proc.wait()
-            return {"username": username, "results": [], "total": 0, "possible": 0, **mode, **error_fields(code="timeout", message="Sherlock ran out of time. Partial results were discarded.")}
+            return [], error_fields(code="timeout", message="Sherlock ran out of time. Partial results were discarded.")
         log_process("sherlock", proc.returncode, stderr)
 
         results = []
@@ -230,18 +279,7 @@ async def _run_sherlock_impl(username: str, nsfw: bool = False, adult_only: bool
                         if adult:
                             item["adult"] = True
                         results.append(item)
-
-        # Sort: major platforms first, then the rest, then known false positives
-        results.sort(key=lambda r: SORT_ORDER.get(r["confidence"], 1))
-        possible = sum(1 for r in results if r["confidence"] != "false_positive")
-
-        return {
-            "username": username,
-            "total": len(results),
-            "possible": possible,
-            "results": results,
-            **mode,
-        }
+        return results, None
 
 
 async def run_sherlock(username: str, nsfw: bool = False, adult_only: bool = False, timeout: int = 300) -> dict:
