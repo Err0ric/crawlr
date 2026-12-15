@@ -120,8 +120,8 @@ def test_the_second_run_only_reports_the_sites_it_was_for(monkeypatch):
     runs = fake_sherlock(monkeypatch, {"JDoe": [], "jdoe": ["Docker Hub"]})
     real = sh._sweep
 
-    async def chatty(username, nsfw, sites, timeout):
-        rows, err = await real(username, nsfw, sites, timeout)
+    async def chatty(username, nsfw, sites, timeout, tally=None):
+        rows, err = await real(username, nsfw, sites, timeout, tally)
         if sites is not None:
             rows.append({"site": "GitHub", "url": "https://github.com/jdoe", "response_time": 0.1, "confidence": "major_platform"})
         return rows, err

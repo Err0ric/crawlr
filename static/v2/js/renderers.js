@@ -1,7 +1,7 @@
 // Per-source cards for the "By source" section. Every value goes through h`` / esc.
 import { h, raw, esc, link, fmtNum, plural, sourceOutcome } from "./core.js";
 import { breachList, hashView, detectionText, TEST_FILE_TEXT, canonSite } from "./evidence.js";
-import { classifyLink, applyCheck, evidenceUrl, CHECK_TEXT } from "./links.js";
+import { classifyLink, applyCheck, evidenceUrl, CHECK_TEXT, askedAsText } from "./links.js";
 import { readNameResult, DIRECTORIES, NAME_NOTICE, NAME_SOURCE } from "./names.js";
 import { isAdultRow, adultListHtml, adultCounts, adultCheckText, adultFound, ADULT_SOURCE } from "./adult.js";
 import { phoneView, phoneSourceRows, PHONE_SOURCE, OWNER_NOTE, AREA_NOTE, PORTED_NOTE } from "./phone.js";
@@ -41,7 +41,7 @@ function accountCard(title, data, checks, limit = 8) {
   const all = (data?.results || []).filter((r) => !isAdultRow(r));
   const ok = all.filter((r) => r.confidence !== "false_positive");
   const verified = ok.filter((r) => r.verified);
-  const rows = ok.slice(0, limit).map((r) => li(h`${raw(profileLink(r.site || r.name, r.url, r.verified ? "verified_profile" : "templated_unverified", data?.username, checks))}${r.verified ? raw(' <span class="tag">profile read</span>') : ""}${r.profile?.name ? h` ${r.profile.name}` : ""}`));
+  const rows = ok.slice(0, limit).map((r) => li(h`${raw(profileLink(r.site || r.name, r.url, r.verified ? "verified_profile" : "templated_unverified", data?.username, checks))}${r.verified ? raw(' <span class="tag">profile read</span>') : ""}${r.profile?.name ? h` ${r.profile.name}` : ""}${askedAsText(r.searched_as) ? h` <span class="muted small" data-asked-as>${askedAsText(r.searched_as)}</span>` : ""}`));
   const badge = (verified.length ? tag(`${fmtNum(verified.length)} read`) + " " : "") + tag(`${fmtNum(ok.length - verified.length)} unverified`) + (all.length - ok.length ? " " + tag(`${fmtNum(all.length - ok.length)} noisy`) : "");
   // The tool's own count of sites it never reached. Those are unknown, whatever else was found.
   const gap = typeof data?.unreached_percent === "number" && data.unreached_percent > 0 && data.unreached_percent <= 100 ? Math.round(data.unreached_percent) : 0;

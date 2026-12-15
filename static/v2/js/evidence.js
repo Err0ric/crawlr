@@ -55,7 +55,7 @@
 // carries a check: whether that person is connected to the one the case is about.
 
 import { cardSnippet, safeThumb } from "./present.js";
-import { classifyLink, sealLink, sealFact, readChecks, applyCheck, markUnsendable, evidenceUrl, REGISTERED_HINT, BREACH_HINT, REDDIT_HINT, REDDIT_HIDDEN, TAKEN_TEXT, TAKEN_GENERIC, TAKEN_NOTE, mdLink, mdNote } from "./links.js";
+import { classifyLink, sealLink, sealFact, readChecks, applyCheck, markUnsendable, evidenceUrl, REGISTERED_HINT, BREACH_HINT, REDDIT_HINT, REDDIT_HIDDEN, TAKEN_TEXT, TAKEN_GENERIC, TAKEN_NOTE, mdLink, mdNote, askedAsText } from "./links.js";
 import { evaluateSimilar, addedProfiles, similarItems, similarBrief, similarBase, similarHandles, fromFile, SIMILAR_GROUP, SIMILAR_BLURB, SIMILAR_SOURCE } from "./similar.js";
 import { TYPE_LABEL } from "./core.js";
 import { clusterIdentities, standing, meaningfulName, nameTokens, looksBoilerplate, linkParts, urlsIn, readPick } from "./identity.js";
@@ -683,7 +683,7 @@ export function buildEvidence(collected, target, typeArg) {
       // report of Reddit is kept, unverified, with that said.
       if (pcOwn.get(cs0) === "not_found" && pcSoft.has(cs0) && !r.verified) { addAccount(r.site || r.name || "", { source: src, url: pcSoft.get(cs0), kind: "reported", meta: REDDIT_HIDDEN }); cited.push([cs0, src]); continue; }
       if (pcOwn.has(cs0) && !r.verified) { if (pcOwn.get(cs0) !== "not_found") cited.push([cs0, src]); continue; }
-      addAccount(r.site || r.name || "", { source: src, url: r.url, kind: noisy ? "noise" : r.verified ? "read" : "reported", meta: noisy || r.verified ? "" : r.category || "" });
+      addAccount(r.site || r.name || "", { source: src, url: r.url, kind: noisy ? "noise" : r.verified ? "read" : "reported", meta: noisy || r.verified ? "" : [r.category || "", askedAsText(r.searched_as)].filter(Boolean).join(" · ") });
     }
   }
   // --- registration checks for the searched email --------------------------------------

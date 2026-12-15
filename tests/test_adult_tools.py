@@ -155,7 +155,7 @@ def test_sherlock_without_the_opt_in_is_handed_a_site_file_with_no_adult_site(mo
     argv = seen[0]
     # Sherlock is run against CrawlR's own site file, not the list it would download.
     site_file_path = argv[argv.index("--json") + 1]
-    assert argv == ["sherlock", "--csv", "--timeout", "15", "--no-color", "--print-found", "--json", site_file_path, "--", "jdoe"]
+    assert argv == ["sherlock", "--csv", "--timeout", "15", "--no-color", "--print-all", "--json", site_file_path, "--", "jdoe"]
     assert "--nsfw" not in argv and "--site" not in argv and "--ignore-exclusions" not in argv
     assert_no_adult_site(SITE_FILES[0])
     assert SITE_FILES[0] == sh.site_data(False)
@@ -171,7 +171,7 @@ def test_the_sherlock_adult_pass_is_handed_only_the_adult_sites_and_reports_only
     out, seen = run_sherlock(monkeypatch, **ADULT_PASS)
     assert len(seen) == 1
     argv = seen[0]
-    assert argv[:6] == ["sherlock", "--csv", "--timeout", "15", "--no-color", "--print-found"] and argv[6] == "--json"
+    assert argv[:6] == ["sherlock", "--csv", "--timeout", "15", "--no-color", "--print-all"] and argv[6] == "--json"
     assert argv[8:] == ["--nsfw", "--", "jdoe"]
     installed = json.loads(Path(sh._sherlock_data_path()).read_text(encoding="utf-8"))
     # The site file holds the denylisted adult and dating sites and nothing else: no site is asked twice.

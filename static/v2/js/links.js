@@ -69,6 +69,10 @@ const NO_PUBLIC = {
   cashapp: "Cash App shows a page only at cash.app/$cashtag. Look the cashtag up inside the app to see the name on it.",
 };
 // Reddit refuses requests from servers, so its row is usually "Blocked by site" with a link to open by hand.
+// A tool found the account under another spelling of the handle than the one typed (Sherlock
+// asks a few lower-case-only sites again in lower case). The row says which spelling.
+export const askedAs = (v) => (typeof v === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(v) ? v : "");
+export const askedAsText = (v) => (askedAs(v) ? `found as ${askedAs(v)}, not as typed` : "");
 export const REDDIT_HINT = "Open the link in a browser. A missing account shows 'nobody on Reddit goes by that name'.";
 // A sign-up check said the handle is in use and nothing was read. CrawlR's own sentence per site:
 // the text is never taken from a stored case or a case file.
