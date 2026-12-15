@@ -468,21 +468,46 @@ export function normalizeTarget(input) {
 //   known    "domain" when the text had a scheme, so the host is a domain even if the list of
 //            top-level domains above does not have its last label (pass it to reconType)
 //   display  the Unicode spelling of an internationalized name, for the "read as" line
+// ---- an address the email sources take ---------------------------------------------------------
+// The server's rule (core/validate.py email), so the page sends exactly what the server accepts:
+// 1 to 64 of a to z, digits and . _ % + - before the @, a hostname with a dot after it, at most
+// 254 characters, no leading hyphen and no two dots in a row. tests/fixtures/email_text.json is
+// asserted by both suites. emailProblem says which rule an address-shaped text breaks, or "".
+const EMAIL_STRICT = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,63}$/;
+export const emailUsable = (text) => { const v = String(text ?? ""); return v.length <= 254 && EMAIL_STRICT.test(v) && !v.startsWith("-") && !v.includes(".."); };
+export function emailProblem(text) {
+  const n = normalizeTarget(text), v = n.kind === "email" ? n.value : String(text ?? "").trim();
+  const m = /^([^\s@]+)@([^\s@]+)$/.exec(v);
+  if (!m || emailUsable(v)) return "";
+  const [, local, domain] = m;
+  if (v.includes("..")) return "It has two dots in a row.";
+  if (v.startsWith("-")) return "It starts with a hyphen.";
+  if (local.length > 64) return `The part before the @ is at most 64 characters. This has ${local.length}.`;
+  const odd = [...new Set([...local].filter((ch) => !/[A-Za-z0-9._%+-]/.test(ch)))];
+  if (odd.length) return `The part before the @ has characters the email sources do not take (${odd.slice(0, 5).join(" ")}).`;
+  if (v.length > 254) return `An address is at most 254 characters. This has ${v.length}.`;
+  if (!domain.includes(".")) return "The part after the @ is not a domain with a dot.";
+  return "The part after the @ is not a valid domain.";
+}
+
 export function readTarget(input) {
   const raw = String(input ?? "").trim();
   if (!raw) return { text: "", type: "", known: "", display: "" };
   if (looksLikeHeaders(raw)) return { text: raw, type: "headers", known: "", display: "" };
   const n = normalizeTarget(raw);
-  if (n.kind === "email" && RE.email.test(n.value)) return { text: n.value, type: "email", known: "", display: n.display };
+  if (n.kind === "email" && emailUsable(n.value)) return { text: n.value, type: "email", known: "", display: n.display };
   if (n.kind === "asn" || n.kind === "ip") return { text: n.value, type: n.kind, known: "", display: "" };
   // A dotted name is a domain when it came with a scheme or ends in a listed top-level domain.
-  // "word.word" with neither stays what it was: a handle.
-  if (n.kind === "host" && (n.explicit || TLDS.has(n.value.split(".").pop()))) return { text: n.value, type: "domain", known: n.explicit ? "domain" : "", display: n.display };
+  // "word.word" with neither stays what it was: a handle, with the other reading offered (choices).
+  // A name spelled with letters outside ASCII cannot be a handle, so with a plain ASCII ending it
+  // is a domain. ("josé.garcía" ends in no such thing and stays text.)
+  const idn = n.kind === "host" && !!n.display && n.display !== n.value && /^[a-z]{2,63}$/.test(n.value.split(".").pop());
+  if (n.kind === "host" && (n.explicit || idn || TLDS.has(n.value.split(".").pop()))) return { text: n.value, type: "domain", known: n.explicit || idn ? "domain" : "", display: n.display };
   return { text: raw, type: detectText(raw), known: "", display: "" };
 }
 function detectText(t) {
   if (t.includes(",")) return "multi";
-  if (RE.email.test(t)) return "email";
+  if (emailUsable(t)) return "email";
   if (RE.hash.test(t)) return "hash";
   if (looksLikePhone(t)) return "phone";
   if (RE.name.test(t) || looksLikeName(t)) return "name";
@@ -512,6 +537,9 @@ export function notSearchable(target) {
     // Half an address. The part before the @ may be a handle and the part after it a domain.
     const local = handle.slice(0, handle.indexOf("@")).trim(), host = normalizeTarget(handle.slice(handle.lastIndexOf("@") + 1));
     const domain = host.kind === "host" && TLDS.has(host.value.split(".").pop()) ? [{ to: "recon", type: "domain", value: host.value, label: `Open ${host.value} in Recon` }] : [];
+    // One @ and something either side: it is shaped like an address and breaks one of the rules.
+    const why = emailProblem(handle);
+    if (why) return done(`That looks like an email address, but no email source takes it. ${why}`, [...asHandle(local), ...domain]);
     return done("That looks like an email address, but not a complete one. An address has one @ and a domain with a dot, as in name@example.com.", [...asHandle(local), ...domain]);
   }
   if (words.length > 1) {
@@ -528,6 +556,76 @@ export function notSearchable(target) {
   const kept = [...handle].filter((ch) => /[A-Za-z0-9._-]/.test(ch)).join("").replace(/^-+/, "");
   return done(`Username sources take only the letters a to z, digits, dots, hyphens and underscores. This has other characters (${shown}).`, [...(tagged ? asHandle(tagged[1]) : []), ...asHandle(kept), ...asName(handle)]);
 }
+// ---- text that reads two ways ------------------------------------------------------------------
+// A profile address names a site and a person. "john.smith" may be a handle or, on a top-level
+// domain the detector does not list, a domain. The page does not guess: choices() gives both
+// readings, the Investigate one first. The box the text was typed into decides which one runs
+// (Investigate: the first, Recon: the second), and the landing box, which is neither, asks.
+// blocking: false marks an offer beside a reading that is not in doubt (www.example.com).
+const PROFILE_SITES = [
+  { site: "GitHub", hosts: ["github.com"], path: /^\/([^/]+)\/?$/, not: ["orgs", "settings", "login", "join", "about", "features", "pricing", "explore", "topics", "marketplace", "sponsors", "notifications", "search", "apps", "collections", "trending", "enterprise", "security", "contact", "site", "new"] },
+  { site: "X", hosts: ["x.com", "twitter.com"], path: /^\/([^/]+)\/?$/, not: ["home", "explore", "search", "i", "settings", "login", "signup", "notifications", "messages", "compose", "tos", "privacy", "hashtag", "intent", "share"] },
+  { site: "Instagram", hosts: ["instagram.com"], path: /^\/([^/]+)\/?$/, not: ["p", "reel", "reels", "explore", "accounts", "stories", "direct", "about", "developer", "legal", "tv"] },
+  { site: "Reddit", hosts: ["reddit.com"], path: /^\/(?:user|u)\/([^/]+)\/?$/, not: [] },
+  { site: "LinkedIn", hosts: ["linkedin.com"], path: /^\/in\/([^/]+)\/?$/, not: [] },
+  { site: "TikTok", hosts: ["tiktok.com"], path: /^\/@([^/]+)\/?$/, not: [] },
+  { site: "YouTube", hosts: ["youtube.com"], path: /^\/@([^/]+)(?:\/(?:videos|shorts|streams|about|featured|playlists|community)?)?\/?$/, not: [] },
+  { site: "Twitch", hosts: ["twitch.tv"], path: /^\/([^/]+)\/?$/, not: ["directory", "videos", "settings", "subscriptions", "downloads", "jobs", "p", "search", "turbo", "store", "login", "signup", "wallet", "drops", "inventory", "privacy"] },
+];
+// The site and the handle in a profile address, typed with or without its scheme: { site, host,
+// handle } or null. Only the address of a profile itself: a post, a repository or a settings
+// page is not one. An address on any other host of the shape /@name or /users/name is read as a
+// Mastodon-style profile. Nothing is fetched: this reads the text.
+export function profileAddress(input) {
+  const raw = String(input ?? "").trim();
+  if (!raw || /\s/.test(raw) || raw.length > 300 || /^[^/]*@[^/]*$/.test(raw.replace(SCHEME, ""))) return null;
+  let u;
+  try { u = new URL(SCHEME.test(raw) ? raw.replace(/^\/\//, "https://") : `https://${raw}`); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.port) return null;
+  const n = normalizeTarget(u.hostname);
+  if (n.kind !== "host") return null;
+  const host = n.value.replace(/^(?:www|m|mobile|old|new)\./, "");
+  let path; try { path = decodeURIComponent(u.pathname); } catch { return null; }
+  const found = (site, handle) => (handleUsable(handle) ? { site, host, handle } : null);
+  for (const s of PROFILE_SITES) if (s.hosts.includes(host)) { const m = s.path.exec(path); return m && !s.not.includes(m[1].toLowerCase()) ? found(s.site, m[1]) : null; }
+  const m = /^\/(?:@|users\/)([^/@]+)\/?$/.exec(path);
+  return m && (n.explicit || SCHEME.test(raw) || TLDS.has(host.split(".").pop())) ? found("a Mastodon-style site", m[1]) : null;
+}
+export function choices(input) {
+  const raw = String(input ?? "").trim();
+  if (!raw) return null;
+  const p = profileAddress(raw);
+  if (p) return { blocking: true, kind: "profile", question: `This is the address of a profile on ${p.site}.`, options: [
+    { to: "investigate", type: "username", value: p.handle, label: `Search ${p.handle} as a username` },
+    { to: "recon", type: "domain", value: p.host, label: `Open ${p.host} in Recon` }] };
+  const n = normalizeTarget(raw), r = readTarget(raw);
+  // A dotted name on a top-level domain the detector does not list, typed with no scheme.
+  if (r.type === "username" && n.kind === "host" && !n.explicit && handleUsable(handleOf(raw))) return { blocking: true, kind: "tld", question: "Domain or username?", options: [
+    { to: "investigate", type: "username", value: handleOf(raw), label: `Search ${handleOf(raw)} as a username` },
+    { to: "recon", type: "domain", value: n.value, label: `Open ${n.value} in Recon` }] };
+  // "www." is one host of a domain. The domain itself is usually what was meant.
+  if (r.type === "domain" && /^www\./.test(r.text) && normalizeTarget(r.text.slice(4)).kind === "host") return { blocking: false, kind: "www", question: "www is one host of this domain.", options: [
+    { to: "recon", type: "domain", value: r.text.slice(4), label: `Open ${r.text.slice(4)} instead` }] };
+  return null;
+}
+// The line under a box for text that reads two ways: the question and one button per reading.
+// A button starts that case on a click (data-search-as, handled in app.js). `skip`: the reading
+// the box already runs, which needs no button there.
+export function choiceHtml(ch, skip = "") {
+  if (!ch) return "";
+  const opts = ch.options.filter((o) => o.to !== skip);
+  return opts.length ? h`<span class="choice"><span class="choice-q">${ch.question}</span> ${raw(opts.map((o) => h`<button type="button" class="btn btn-sm" data-search-as="${o.to}" data-value="${o.value}" data-search-type="${o.type}">${o.label}</button>`).join(" "))}</span>` : "";
+}
+// Text made of numbers and dots that is not an IP address is searched as a username. Say so.
+export function numberHint(input) {
+  const raw = String(input ?? "").trim();
+  // Text shaped like an address that no email source takes: the same reason the case will give.
+  const why = raw.replace(/^@+/, "").includes("@") && readTarget(raw).type === "username" ? emailProblem(raw) : "";
+  if (why) return `Not a usable email address. ${why}`;
+  if (!/^\d+(?:\.\d+)+$/.test(raw) || readTarget(raw).type !== "username") return "";
+  return "Not an IP address: an IPv4 address is four numbers from 0 to 255. It will be searched as a username.";
+}
+
 // "name+tag@example.com" is delivered to name@example.com. Sources index an address as it was
 // given to them, so the tagged form is a search of its own and often finds nothing: "" or the base address.
 export function baseAddress(email) {

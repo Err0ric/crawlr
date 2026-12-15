@@ -20,8 +20,8 @@
     {"in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "usable": false, "says": "at most 64 characters. This has 65.", "offers": []},
     {"in": "test@", "usable": false, "says": "not a complete one", "offers": [["investigate", "username", "test"]]},
     {"in": "test@@example.com", "usable": false, "says": "not a complete one", "offers": [["investigate", "username", "test"], ["recon", "domain", "example.com"]]},
-    {"in": "test@example", "usable": false, "says": "not a complete one", "offers": [["investigate", "username", "test"]]},
+    {"in": "test@example", "usable": false, "says": "not a domain with a dot", "offers": [["investigate", "username", "test"]]},
     {"in": "test @example.com", "usable": false, "says": "not a complete one", "offers": [["investigate", "username", "test"], ["recon", "domain", "example.com"]]},
-    {"in": "test@EXAMPLE.com/path", "usable": false, "says": "not a complete one", "offers": [["investigate", "username", "test"], ["recon", "domain", "example.com"]]}
+    {"in": "test@EXAMPLE.com/path", "usable": false, "says": "not a valid domain", "offers": [["investigate", "username", "test"], ["recon", "domain", "example.com"]]}
   ]
 }

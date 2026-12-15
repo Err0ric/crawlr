@@ -1,0 +1,178 @@
+{
+ "note": "Text typed as an email address. ok: the server's email rule takes it (core/validate.py email, after core.normalize has taken off mailto:, angle brackets and a display name), and value is the address every source is sent. Asserted by tests/test_email_text.py and tests/js/detect.test.mjs, so the page reads as an email exactly what the server accepts. Reserved names and documentation addresses only.",
+ "cases": [
+  {
+   "in": "test@example.com",
+   "ok": true,
+   "value": "test@example.com"
+  },
+  {
+   "in": "Test.User+tag@Example.COM",
+   "ok": true,
+   "value": "Test.User+tag@example.com"
+  },
+  {
+   "in": "a@b.co",
+   "ok": true,
+   "value": "a@b.co"
+  },
+  {
+   "in": "test_user%x-1@sub.example.co.uk",
+   "ok": true,
+   "value": "test_user%x-1@sub.example.co.uk"
+  },
+  {
+   "in": "<test@example.com>",
+   "ok": true,
+   "value": "test@example.com"
+  },
+  {
+   "in": "mailto:test@example.com",
+   "ok": true,
+   "value": "test@example.com"
+  },
+  {
+   "in": "Test User <test@example.com>",
+   "ok": true,
+   "value": "test@example.com"
+  },
+  {
+   "in": "test@example.com.",
+   "ok": true,
+   "value": "test@example.com"
+  },
+  {
+   "in": "test@bücher.com",
+   "ok": true,
+   "value": "test@xn--bcher-kva.com"
+  },
+  {
+   "in": "test@xn--bcher-kva.com",
+   "ok": true,
+   "value": "test@xn--bcher-kva.com"
+  },
+  {
+   "in": "a..b@example.com",
+   "ok": false
+  },
+  {
+   "in": "test@example..com",
+   "ok": false
+  },
+  {
+   "in": ".test@example.com",
+   "ok": true,
+   "value": ".test@example.com"
+  },
+  {
+   "in": "test.@example.com",
+   "ok": true,
+   "value": "test.@example.com"
+  },
+  {
+   "in": "-test@example.com",
+   "ok": false
+  },
+  {
+   "in": "test@-example.com",
+   "ok": false
+  },
+  {
+   "in": "test@example-.com",
+   "ok": false
+  },
+  {
+   "in": "test@example",
+   "ok": false
+  },
+  {
+   "in": "test@example.c",
+   "ok": false
+  },
+  {
+   "in": "test@example.c0m",
+   "ok": false
+  },
+  {
+   "in": "test@192.0.2.1",
+   "ok": false
+  },
+  {
+   "in": "test@[192.0.2.1]",
+   "ok": false
+  },
+  {
+   "in": "josé@example.com",
+   "ok": false
+  },
+  {
+   "in": "te st@example.com",
+   "ok": false
+  },
+  {
+   "in": "test@exa mple.com",
+   "ok": false
+  },
+  {
+   "in": "te\"st@example.com",
+   "ok": false
+  },
+  {
+   "in": "test!@example.com",
+   "ok": false
+  },
+  {
+   "in": "test@@example.com",
+   "ok": false
+  },
+  {
+   "in": "@example.com",
+   "ok": false
+  },
+  {
+   "in": "test@",
+   "ok": false
+  },
+  {
+   "in": "test",
+   "ok": false
+  },
+  {
+   "in": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@example.com",
+   "ok": true,
+   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@example.com"
+  },
+  {
+   "in": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@example.com",
+   "ok": false
+  },
+  {
+   "in": "a@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com",
+   "ok": true,
+   "value": "a@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com"
+  },
+  {
+   "in": "a@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com",
+   "ok": false
+  },
+  {
+   "in": "a@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com",
+   "ok": true,
+   "value": "a@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com"
+  },
+  {
+   "in": "a@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com",
+   "ok": false
+  },
+  {
+   "in": "test@example.museum",
+   "ok": true,
+   "value": "test@example.museum"
+  },
+  {
+   "in": "test@example.photography",
+   "ok": true,
+   "value": "test@example.photography"
+  }
+ ]
+}

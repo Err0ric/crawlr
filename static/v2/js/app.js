@@ -1,5 +1,5 @@
 // Entry point: navigation, landing, settings, history drawer, AI pill, theme, terms.
-import { HOW_LEGEND, $, $$, h, raw, esc, store, toast, plural, looksLikeHeaders, refreshQuota, quota, aiLabel, KEYS, getKey, setKey, getProvider, setProvider, detect, readTarget, readAs, reconType, TYPE_LABEL, INVESTIGATE_TYPES, RECON_TYPES, roving } from "./core.js";
+import { HOW_LEGEND, $, $$, h, raw, esc, store, toast, plural, looksLikeHeaders, refreshQuota, quota, aiLabel, KEYS, getKey, setKey, getProvider, setProvider, detect, readTarget, readAs, choices, choiceHtml, numberHint, reconType, TYPE_LABEL, INVESTIGATE_TYPES, RECON_TYPES, roving } from "./core.js";
 import { openModal, closeModal, openDrawer, closeDrawer, openSheet, closeSheet } from "./ui.js";
 import { run, cancel, renderSources, refreshModes, loadHistory, getHistory, clearCase, exportCase, trailFrom, modeRows, state } from "./investigate.js";
 import * as recon from "./recon.js";
@@ -136,8 +136,13 @@ const WILL_RUN = {
 const landingModes = $("#landingModes");
 function paintLanding() {
   const v = $("#landingInput").value, t = detect(v);
-  detectBox.innerHTML = t ? h`<span class="pill ${INVESTIGATE_TYPES.includes(t) || RECON_TYPES.includes(t) ? "violet" : ""}">${TYPE_LABEL[t]}</span><span>${WILL_RUN[t] || ""}</span>${readAs(v) ? raw(h` <span class="read-as">${readAs(v)}</span>`) : ""}` : "";
-  landingModes.hidden = t !== "username";
+  // Text that reads two ways (a profile address, a name on a top-level domain the detector does
+  // not list): this box is neither Investigate nor Recon, so it asks. Enter waits for the answer.
+  const ch = choices(v), hint = numberHint(v);
+  detectBox.classList.toggle("asks", !!ch?.blocking);
+  detectBox.innerHTML = ch?.blocking ? choiceHtml(ch)
+    : t ? h`<span class="pill ${INVESTIGATE_TYPES.includes(t) || RECON_TYPES.includes(t) ? "violet" : ""}">${TYPE_LABEL[t]}</span><span>${WILL_RUN[t] || ""}</span>${readAs(v) ? raw(h` <span class="read-as">${readAs(v)}</span>`) : ""}${hint ? raw(h` <span class="read-as">${hint}</span>`) : ""}${raw(choiceHtml(ch))}` : "";
+  landingModes.hidden = t !== "username" || !!ch?.blocking;
   if (t === "username") paintBar(landingModes, modeRows("username", v, "l"));
 }
 $("#landingInput").addEventListener("input", paintLanding);
@@ -158,6 +163,8 @@ $("#landingForm").addEventListener("submit", (e) => {
   // One reading for every box (readTarget in core.js): a pasted URL runs as its host, an address
   // in angle brackets as the address, whichever box it was typed into.
   const { text: v, type: t, known } = readTarget(typed);
+  // Two readings: the buttons under the box are the answer. Enter moves to the first one.
+  if (choices(typed)?.blocking) { paintLanding(); detectBox.querySelector("[data-search-as]")?.focus(); return; }
   if (t === "headers") { show("headers"); tools.prefillHeaders(typed); return; }
   if (t === "multi") { toast("One target at a time for now."); return; }
   if (RECON_TYPES.includes(t)) startRecon(v, known ? { type: known } : {}); else startInvestigate(v);
@@ -247,7 +254,9 @@ function onTargetInput() {
   box.innerHTML = h`<span id="typeLead">${lead}</span>
     <span class="seg" role="radiogroup" aria-labelledby="typeLead">${raw(INVESTIGATE_TYPES.map((o) => h`<button type="button" role="radio" data-type="${o}" aria-checked="${o === t}">${TYPE_LABEL[o]}</button>`).join(""))}</span>
     ${looksRecon ? raw(h`<span>or run it in <a href="#recon" data-goto="recon" data-carry="1">Recon</a></span>`) : ""}
-    ${note ? raw(h`<span class="read-as">${note}</span>`) : ""}`;
+    ${note ? raw(h`<span class="read-as">${note}</span>`) : ""}
+    ${!typeOverride && numberHint(v) ? raw(h`<span class="read-as">${numberHint(v)}</span>`) : ""}
+    ${typeOverride ? "" : raw(choiceHtml(choices(v), choices(v)?.kind === "tld" ? "investigate" : ""))}`;
   syncType();
   if (hadFocus) (box.querySelector('[aria-checked="true"]') || box.querySelector("[role=radio]"))?.focus();
 }
@@ -261,6 +270,9 @@ $("#runBtn").addEventListener("click", () => {
   // Any target can be typed in either workbench: a domain, IP or ASN typed here opens in Recon
   // unless the investigator chose to search it as a handle.
   const read = readTarget(v);
+  // A profile address typed into Investigate is a search for the handle in it.
+  const prof = !typeOverride && choices(v)?.kind === "profile" ? choices(v).options[0] : null;
+  if (prof) { toast(`Searching ${prof.value}, the handle in that address.`); startInvestigate(prof.value); return; }
   if (v && !typeOverride && RECON_TYPES.includes(read.type)) { toast(`${TYPE_LABEL[read.type]}: opened in Recon.`); startRecon(read.text, read.known ? { type: read.known } : {}); return; }
   run(v, typeOverride || undefined);
 });
@@ -268,6 +280,9 @@ $("#runBtn").addEventListener("click", () => {
 $("#rRunBtn").addEventListener("click", (e) => {
   if (recon.state.running) return;
   const { text: v, type: t } = readTarget($("#rTargetInput").value);
+  // A dotted name on a top-level domain the detector does not list, typed into Recon, is a domain.
+  const dom = choices($("#rTargetInput").value)?.kind === "tld" ? choices($("#rTargetInput").value).options[1] : null;
+  if (dom) { e.stopImmediatePropagation(); startRecon(dom.value, { type: "domain" }); return; }
   if (v && INVESTIGATE_TYPES.includes(t)) { e.stopImmediatePropagation(); toast(`${TYPE_LABEL[t]}: opened in Investigate.`); startInvestigate(v); }
 }, true);
 $("#clearBtn").addEventListener("click", () => { clearCase(); typeOverride = ""; syncIdle(); $("#targetInput").focus(); });
