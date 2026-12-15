@@ -489,6 +489,51 @@ function detectText(t) {
   return "username";
 }
 export const detect = (input) => readTarget(input).type;
+
+// ---- text no username source can search ----------------------------------------------------------
+// "Username" is what the detector calls anything it cannot place, so this is where a handle with
+// a space, a non-Latin handle or half an email address ends up. The server takes 1 to 64 letters,
+// digits, dots, hyphens and underscores (core/validate.py username). Anything else used to be
+// dropped with one grey line in the run log. notSearchable says why in a sentence, and offers
+// what the text could have been meant as. An offer is only ever a button: nothing runs without a click.
+const HANDLE_TEXT = /^[A-Za-z0-9._-]{1,64}$/;
+const NAME_WORDS = /^[\p{L}\p{M}'.·-]+(?: [\p{L}\p{M}'.·-]+)*$/u;
+export const handleOf = (text) => String(text ?? "").trim().replace(/^@+/, "");
+export const handleUsable = (handle) => HANDLE_TEXT.test(handle) && !handle.startsWith("-");
+const asHandle = (value, one) => (handleUsable(value) ? [{ to: "investigate", type: "username", value, label: `Search ${value} as ${one ? "one username" : "a username"}` }] : []);
+// A name search takes letters from any script, 2 to 80 characters (core/validate.py person_name).
+const asName = (value) => (value.length >= 2 && value.length <= 80 && NAME_WORDS.test(value) && /\p{L}/u.test(value) ? [{ to: "investigate", type: "name", value, label: "Search it as a name" }] : []);
+export function notSearchable(target) {
+  const handle = handleOf(target);
+  if (!handle || handleUsable(handle)) return null;
+  const done = (message, offers) => { const seen = new Set(); return { message, offers: offers.filter((o) => !seen.has(o.type + o.value) && seen.add(o.type + o.value)).slice(0, 3) }; };
+  const words = handle.split(/\s+/).filter(Boolean);
+  if (handle.includes("@")) {
+    // Half an address. The part before the @ may be a handle and the part after it a domain.
+    const local = handle.slice(0, handle.indexOf("@")).trim(), host = normalizeTarget(handle.slice(handle.lastIndexOf("@") + 1));
+    const domain = host.kind === "host" && TLDS.has(host.value.split(".").pop()) ? [{ to: "recon", type: "domain", value: host.value, label: `Open ${host.value} in Recon` }] : [];
+    return done("That looks like an email address, but not a complete one. An address has one @ and a domain with a dot, as in name@example.com.", [...asHandle(local), ...domain]);
+  }
+  if (words.length > 1) {
+    const spaced = words.join(" ");
+    return done("A username has no spaces, so no username source can search this.", [...asHandle(words.join(""), true), ...asName(spaced)]);
+  }
+  if (handle.length > 64 && HANDLE_TEXT.test(handle.slice(0, 64))) return done(`A username is at most 64 characters. This has ${handle.length}.`, []);
+  if (handle.startsWith("-") && HANDLE_TEXT.test(handle)) return done("A username cannot start with a hyphen.", asHandle(handle.replace(/^-+/, "")));
+  // One word with characters the sources do not take: name them, and offer the text without them.
+  const odd = [...new Set([...handle].filter((ch) => !/[A-Za-z0-9._-]/.test(ch)))];
+  const shown = odd.slice(0, 5).join(" ") + (odd.length > 5 ? " and more" : "");
+  // "name#1234" is how one chat service used to write its handles: the part before the # is the handle.
+  const tagged = /^([^#]+)#\d{1,6}$/.exec(handle);
+  const kept = [...handle].filter((ch) => /[A-Za-z0-9._-]/.test(ch)).join("").replace(/^-+/, "");
+  return done(`Username sources take only the letters a to z, digits, dots, hyphens and underscores. This has other characters (${shown}).`, [...(tagged ? asHandle(tagged[1]) : []), ...asHandle(kept), ...asName(handle)]);
+}
+// "name+tag@example.com" is delivered to name@example.com. Sources index an address as it was
+// given to them, so the tagged form is a search of its own and often finds nothing: "" or the base address.
+export function baseAddress(email) {
+  const m = /^([^@+]+)\+[^@]*@([^@]+)$/.exec(String(email ?? "").trim());
+  return m ? `${m[1]}@${m[2]}` : "";
+}
 // The line under a box when the target that will run is not the text as typed: a URL cut down to
 // its host, an address taken out of angle brackets, an internationalized name in its ASCII form.
 // "" when the two are the same.

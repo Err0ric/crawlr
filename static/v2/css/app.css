@@ -362,6 +362,7 @@ input[type=checkbox] { accent-color: var(--ink-2); width: 16px; height: 16px; ma
 .empty { padding: var(--s-6) var(--s-4); color: var(--ink-3); font-size: var(--fs-1); }
 .empty h3, .empty .empty-h { color: var(--ink-2); margin-bottom: 6px; font-size: var(--fs-3); }
 .empty.flat { padding: 0; }
+.empty-offers { margin-top: var(--s-3); display: flex; flex-wrap: wrap; gap: var(--s-2); }
 
 /* toast */
 .toast {

@@ -1,0 +1,27 @@
+{
+  "note": "Text typed as a username. usable: the server's username rule takes it (core/validate.py) and the page searches it. Asserted by tests/test_handle_text.py and tests/js/detect.test.mjs, so the page never sends what the server refuses and never refuses what the server takes. offers: the buttons the page shows instead, as [where, type, value].",
+  "cases": [
+    {"in": "Err0ric", "usable": true},
+    {"in": "@Err0ric", "usable": true},
+    {"in": "err0ric_1.x-y", "usable": true},
+    {"in": "a", "usable": true},
+    {"in": "999.1.1.1", "usable": true},
+    {"in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "usable": true},
+    {"in": "Err 0ric", "usable": false, "says": "no spaces", "offers": [["investigate", "username", "Err0ric"]]},
+    {"in": "Err0ric   Henderson", "usable": false, "says": "no spaces", "offers": [["investigate", "username", "Err0ricHenderson"]]},
+    {"in": "Jane van Doe", "usable": false, "says": "no spaces", "offers": [["investigate", "username", "JanevanDoe"], ["investigate", "name", "Jane van Doe"]]},
+    {"in": "érr0ric", "usable": false, "says": "other characters (é).", "offers": [["investigate", "username", "rr0ric"]]},
+    {"in": "ёрик", "usable": false, "says": "other characters (ё р и к).", "offers": [["investigate", "name", "ёрик"]]},
+    {"in": "李小龙", "usable": false, "says": "other characters (李 小 龙).", "offers": [["investigate", "name", "李小龙"]]},
+    {"in": "err0ric!", "usable": false, "says": "other characters (!).", "offers": [["investigate", "username", "err0ric"]]},
+    {"in": "err0ric#1234", "usable": false, "says": "other characters (#).", "offers": [["investigate", "username", "err0ric"], ["investigate", "username", "err0ric1234"]]},
+    {"in": "!!!", "usable": false, "says": "other characters (!).", "offers": []},
+    {"in": "-err0ric", "usable": false, "says": "cannot start with a hyphen", "offers": [["investigate", "username", "err0ric"]]},
+    {"in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "usable": false, "says": "at most 64 characters. This has 65.", "offers": []},
+    {"in": "test@", "usable": false, "says": "not a complete one", "offers": [["investigate", "username", "test"]]},
+    {"in": "test@@example.com", "usable": false, "says": "not a complete one", "offers": [["investigate", "username", "test"], ["recon", "domain", "example.com"]]},
+    {"in": "test@example", "usable": false, "says": "not a complete one", "offers": [["investigate", "username", "test"]]},
+    {"in": "test @example.com", "usable": false, "says": "not a complete one", "offers": [["investigate", "username", "test"], ["recon", "domain", "example.com"]]},
+    {"in": "test@EXAMPLE.com/path", "usable": false, "says": "not a complete one", "offers": [["investigate", "username", "test"], ["recon", "domain", "example.com"]]}
+  ]
+}

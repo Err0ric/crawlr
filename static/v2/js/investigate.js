@@ -1,5 +1,5 @@
 // Investigate mode: run sources, build the ledger, AI on request, deep dive, history, notes, export.
-import { howTag, $, $$, h, raw, esc, link, store, toast, post, postAi, ApiError, getKey, aiAvailable, aiCost, freeLeft, userAiKey, providerName, detect, readTarget, TYPE_LABEL, fmtNum, fmtAgo, plural, partialGaps, sourceOutcome, sourceHasResults, sourceCoverage, coverageText, statusForAi, sourceTally, tallyText, download, slug } from "./core.js";
+import { howTag, $, $$, h, raw, esc, link, store, toast, post, postAi, ApiError, getKey, aiAvailable, aiCost, freeLeft, userAiKey, providerName, detect, readTarget, notSearchable, baseAddress, handleUsable, TYPE_LABEL, fmtNum, fmtAgo, plural, partialGaps, sourceOutcome, sourceHasResults, sourceCoverage, coverageText, statusForAi, sourceTally, tallyText, download, slug } from "./core.js";
 import { buildEvidence, ledgerTiers, aiSignature, isFinding, factsFor, avatarImages, hashView, hashCoverage, sourcePlan, emailParts, isFreeMail, aiPayloadFor, caseMarkdown, caseAnalysis, deepDiveUrls, ordinaryRequests, adultPassPlan, adultRefusal, makeGuardMemory, storedCase, activityReadings, offsetComparison, FOOTPRINT_NOTE } from "./evidence.js";
 import { adultHost, adultOn, adultAllowed, usernameBody, withoutAdult, scrubResponse, scrubCollected, tallyView, reportForExport, isAdultRow, adultSummary, adultCheckText, guardText, adultFound, isBlockRow, isBlocked, readBlock, blockText, blockHtml, handleOf, readiness, stripGuard, ADULT_NOTICE, ADULT_SOURCE, ADULT_LOG, ADULT_PASS_KEYS, GUARD_VERDICT, NOT_RUN_KINDS, NOT_CHECKED_BLURB, NOT_RUN_BLURB } from "./adult.js";
 import { session, MODE, normHandle, adultFor, startAdult, mayAddAdult, suspendContent, activeCase, portscanCase, deepDiveFor, makeSuspended, cleanPrefs, mayStore, sheetRowHtml, RUN_IN_PROGRESS_CASE } from "./modes.js";
@@ -168,7 +168,7 @@ const tabs = makeTabs($("#tabs"));
 const pending = new Map();
 // asked: the keys of every source this run started, so a cancelled run knows which never answered.
 const asked = new Set();
-export const state = { nameInvalid: "", target: "", type: "", collected: {}, ai: null, deepDive: null, historyId: null, running: false, cancelled: false, controller: null, prev: null, aiBusy: false, ran: 0, view: "", live: false, imported: false, adultMode: false, adultBlocked: "", minor: null };
+export const state = { nameInvalid: "", offers: [], target: "", type: "", collected: {}, ai: null, deepDive: null, historyId: null, running: false, cancelled: false, controller: null, prev: null, aiBusy: false, ran: 0, view: "", live: false, imported: false, adultMode: false, adultBlocked: "", minor: null };
 const checkKey = () => `crawlr_checked_${state.target}`;
 const checked = () => new Set(store.get(checkKey(), []));
 
@@ -185,6 +185,14 @@ const hasAdult = () => adultAllowed(state.collected, state.target, state.type);
 // Above the findings: what the adult and dating site rows are, or why they were not asked for.
 // A case the minor guard stopped says which profile triggered it, with the source as a link to
 // that profile, so it can be checked. The quoted text is remote and is escaped in blockHtml.
+// What a case that was not searched could have been meant as. One button each, and a click starts
+// that case: nothing here runs on its own. (The click is handled in app.js, data-search-as.)
+const offersHtml = (offers) => (offers.length ? `<p class="empty-offers">${offers.map((o) => h`<button type="button" class="btn btn-sm" data-search-as="${o.to}" data-value="${o.value}" data-search-type="${o.type}">${o.label}</button>`).join(" ")}</p>` : "");
+// A plus address is a search of its own. The notice says so and offers the address it delivers to.
+function plusNotice() {
+  const base = state.type === "email" && !state.running ? baseAddress(state.target) : "";
+  return base ? h`<div class="notice" role="note" id="plusNotice">This is a tagged address, and sources index an address as it was given to them. The same mailbox without the tag is <span class="mono">${base}</span>. <button type="button" class="btn btn-sm" data-search-as="investigate" data-value="${base}" data-search-type="email">Search ${base}</button></div>` : "";
+}
 function adultNotice() {
   if (state.type === "username" && isBlocked(state.collected)) return `<div class="notice" role="note" id="adultNotice">${blockHtml(state.collected.adultBlock, handleOf(state.target))}${NOT_RUN_KINDS.includes(readBlock(state.collected.adultBlock)?.kind) ? "" : " The other sources ran as usual."}</div>`;
   if (state.adultBlocked) return h`<div class="notice" role="note" id="adultNotice">${state.adultBlocked}</div>`;
@@ -242,10 +250,10 @@ function renderLedger(opts = {}) {
   const isName = state.type === "name" && !state.nameInvalid;
   // When the search answered but its directories did not, the name notice already names each one.
   const failedShown = failedSources().filter((f) => !(isName && f.key === "nameResult" && nameCase(state.collected, state.target).result));
-  $("#notices").innerHTML = (isName ? nameNoticesHtml(nameNotices(state.collected, state.target)) : "") + failedNotice(failedShown) + adultNotice() + (diff ? diffNotice(diff, state.prev.ts) : "");
+  $("#notices").innerHTML = (isName ? nameNoticesHtml(nameNotices(state.collected, state.target)) : "") + failedNotice(failedShown) + plusNotice() + adultNotice() + (diff ? diffNotice(diff, state.prev.ts) : "");
   const nothing = state.running
     ? `<div class="empty"><h3>Collecting</h3><p>Findings appear here as each source answers.</p></div>`
-    : state.nameInvalid ? h`<div class="empty"><h3>Not searched</h3><p>${state.nameInvalid} ${state.type === "phone" ? "Nothing was looked up." : "No directory was asked."}</p></div>`
+    : state.nameInvalid ? h`<div class="empty"><h3>Not searched</h3><p>${state.nameInvalid} ${state.type === "phone" ? "Nothing was looked up." : state.type === "username" ? "No source was asked." : "No directory was asked."}</p>${raw(offersHtml(state.offers))}</div>`
     : failedSources().length
       ? `<div class="empty"><h3>No findings from the sources that answered</h3><p>Some sources failed, so this is not a clean negative. See the notice above and try again.</p></div>`
       : `<div class="empty"><h3>Nothing found</h3><p>Every source answered and none had a result for this target.</p></div>`;
@@ -651,7 +659,7 @@ function openReading(key) {
 // never checked without a click: opening a file must not make anything fetch the links in it.
 // Results are stored in the case, so history, exports and case files keep them.
 const linkHandle = () => state.target.replace(/^@/, "");
-const policy = () => checkPolicy({ on: srcOn("linkcheck"), running: state.running, type: state.type, handleOk: /^[A-Za-z0-9._-]{1,64}$/.test(linkHandle()) && !linkHandle().startsWith("-"), live: state.live, imported: state.imported });
+const policy = () => checkPolicy({ on: srcOn("linkcheck"), running: state.running, type: state.type, handleOk: handleUsable(linkHandle()), live: state.live, imported: state.imported });
 let linkRow = null;
 // The case header and the run log summary, from the one tally.
 function summary() {
@@ -659,7 +667,7 @@ function summary() {
   // A name case counts candidates. They are not findings, and are never called that.
   const t = tally(), isName = state.type === "name";
   const found = isName ? plural(items.filter((i) => i.tier === "people").length, "candidate") : plural(items.filter(isFinding).length, "finding");
-  if (state.nameInvalid) return { items, t, log: `Not searched: that is not a usable ${state.type === "phone" ? "phone number" : "name"}`, head: `${TYPE_LABEL[state.type]} · not searched` };
+  if (state.nameInvalid) return { items, t, log: `Not searched: that is not a usable ${state.type === "phone" ? "phone number" : state.type === "username" ? "username" : "name"}`, head: `${TYPE_LABEL[state.type]} · not searched` };
   return { items, t, log: `${state.cancelled ? "Cancelled · partial results · " : ""}${tallyText(t)} · ${found}`, head: `${TYPE_LABEL[state.type]} · ${found} · ${tallyText(t)}${state.cancelled ? " · cancelled, partial" : ""}` };
 }
 function linkCheckDone(text, status, detail = "") {
@@ -1110,7 +1118,7 @@ export async function run(targetRaw, typeOverride, opts = {}) {
   let prev = null;
   if (last) { const ev = buildEvidence(last.results || {}, last.target, last.kind); prev = { keys: ev.items.filter(isFinding).map((i) => i.key), ts: last.timestamp, ai: last.ai || null, sig: aiSignature(scrubNames(last.results || {}, last.target), last.target, last.kind) }; }
 
-  checker.reset(); linkRow = null; nameError(""); state.nameInvalid = ""; pending.clear(); asked.clear(); guardMem.drop(); diffPick.clear();
+  checker.reset(); linkRow = null; nameError(""); state.nameInvalid = ""; state.offers = []; pending.clear(); asked.clear(); guardMem.drop(); diffPick.clear();
   // The session mode as it applies to this target, decided once and kept for the whole run
   // (startAdult in modes.js): a username, and only if nothing suspends it. A pivot, a similar
   // handle or a re-run reads the same session state, with no click. A case opened by a pivot from
@@ -1153,7 +1161,11 @@ export async function run(targetRaw, typeOverride, opts = {}) {
   // An email's local part is not searched as a username: it is shown as a lead the investigator
   // can choose to follow. Username tools only ever run on a handle that was typed.
   const handle = target.replace(/^@/, "");
-  const handleOk = isUser && /^[A-Za-z0-9._-]{1,64}$/.test(handle) && !handle.startsWith("-");
+  const handleOk = isUser && handleUsable(handle);
+  // Text no username source can search is not dropped quietly: the case says "Not searched", the
+  // sentence goes under the box as well, and what it may have been meant as is offered as buttons.
+  const refused = isUser ? notSearchable(target) : null;
+  if (refused) { state.nameInvalid = refused.message; state.offers = refused.offers; nameError(refused.message); }
 
   if (type === "hash") {
     if (srcOn("hash")) await runSource("Hash lookup", "/api/hash/hash", { hash: target }, {}, "hash");
@@ -1187,7 +1199,6 @@ export async function run(targetRaw, typeOverride, opts = {}) {
     } else log.add(`${NAME_SOURCE} · switched off, so only the outbound searches are listed`, "skip");
   } else {
     const jobs = [];
-    if (isUser && !handleOk && (on("sherlock") || on("maigret"))) log.add(`Username tools skipped: "${handle}" has characters they can't search`, "skip");
     // The ordinary run never asks an adult or dating site: nsfw is false on these two requests,
     // whatever the mode. Those sites are a pass of their own, after everything below has answered.
     if (handleOk) for (const r of ordinaryRequests(handle, { sherlock: on("sherlock"), maigret: on("maigret") })) jobs.push(runSource(r.label, r.url, r.body, {}, r.key));
@@ -1402,7 +1413,7 @@ export function loadHistory(idOrEntry) {
   const kept = readCasework(readDeep(scrubNames(scrubCollected(e.results || {}, e.target, kind), e.target)));
   const stored = kind === "username" && isBlocked(kept) ? readBlock(kept.adultBlock) : null;
   const storedMinor = stored ? { kind: "stored", via: ["age", "school", "birth", "soft"].includes(stored.kind) || stored.via === "content" ? "content" : "handle", origin: handleOf(e.target), reason: blockText(stored), block: stored } : null;
-  Object.assign(state, { live: false, imported: !!e.imported, target: e.target, type: kind, adultMode: false, adultBlocked: "", minor: startAdult({ on: session.on("adult"), type: kind, target: e.target, suspended }).minor || storedMinor, nameInvalid: "", collected: kept, ai: e.ai || (e.aiSummary ? normalizeAi({ summary: e.aiSummary }) : null), deepDive: e.deepDive ? normalizeAi(e.deepDive) : null, historyId: e.id, running: false, prev: null, aiBusy: false, ran: e.timestamp, view: "" });
+  Object.assign(state, { live: false, imported: !!e.imported, target: e.target, type: kind, adultMode: false, adultBlocked: "", minor: startAdult({ on: session.on("adult"), type: kind, target: e.target, suspended }).minor || storedMinor, nameInvalid: "", offers: [], collected: kept, ai: e.ai || (e.aiSummary ? normalizeAi({ summary: e.aiSummary }) : null), deepDive: e.deepDive ? normalizeAi(e.deepDive) : null, historyId: e.id, running: false, prev: null, aiBusy: false, ran: e.timestamp, view: "" });
   $("#targetInput").value = e.target;
   // Opening a saved name case puts its qualifiers back and fetches nothing.
   nameError(""); setQualifiers(state.collected.nameQualifiers);
@@ -1417,7 +1428,7 @@ export function loadHistory(idOrEntry) {
 }
 export function clearCase() {
   cancel(); guardMem.drop(); checker.reset(); linkRow = null; nameError(""); setQualifiers(null); diffPick.clear();
-  Object.assign(state, { nameInvalid: "", live: false, imported: false, adultMode: false, adultBlocked: "", minor: null, target: "", type: "", collected: {}, ai: null, deepDive: null, historyId: null, prev: null, aiBusy: false, view: "" });
+  Object.assign(state, { nameInvalid: "", offers: [], live: false, imported: false, adultMode: false, adultBlocked: "", minor: null, target: "", type: "", collected: {}, ai: null, deepDive: null, historyId: null, prev: null, aiBusy: false, view: "" });
   $("#targetInput").value = ""; $("#mainHead").hidden = true; $("#runlog").hidden = true; $("#ledger").innerHTML = ""; $("#notices").innerHTML = ""; $("#bySource").hidden = true;
   $("#emptyState").hidden = false; $("#facts").innerHTML = `<p class="empty flat">Nothing yet.</p>`; $("#notes").value = ""; $("#purpose").value = ""; updateNotesMeta();
   renderSources(""); renderAiPanel(); $("#targetDetected").innerHTML = ""; $("#reportSection").hidden = true;
