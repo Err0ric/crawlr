@@ -18,7 +18,7 @@ Every search entry point, run against one input matrix, with the root cause of e
 | R7 private and reserved addresses | **fixed** | PR 6 |
 | R12 and R13 outside sources, WHOIS delay | **fixed** | PR 7 |
 | R14 cached failure not labelled, R15 resolver budget | open | follow-up to PR 7 |
-| R11 dork quoting | open | PR 8 |
+| R11 dork quoting | **fixed** | PR 8 |
 | R16 letter case changes Sherlock's answer on a few sites | **fixed** for the lower-case-only site found so far (Docker Hub) | Sherlock case PR |
 
 | Item | Value |
@@ -178,7 +178,7 @@ Status: **works**, **partial** (runs, but some of it is wrong or missing), **bro
 | Phone | `+1 202 555 0100` | Offline plan answered, one finding | works |
 | Headers | A six-line sample | Verdict, hops and authentication results | works |
 | Headers | Short or empty text | 400 "Headers too short", shown in the result area | works |
-| Dorks | Name and handle | Query built; a handle with a space is not quoted when it is the only field | partial (R11) |
+| Dorks | Name and handle | Query built; a handle with a space was not quoted when it was the only field | **fixed in PR 8**: a handle that is not one plain word is searched as an exact phrase |
 | Decoders | Base64, URL, hash, coordinates, VIN | In the browser. VIN asks NHTSA; the CSP allows that host | not exercised (no browser run), code read only |
 | AI | all | Not called | not tested |
 
@@ -239,7 +239,7 @@ One PR per root cause, in this order. Each one updates the tables above.
 | 5, **done** | R9 | **A domain that does not exist says so.** `run_dns` returns a state per record type (`found`, `none`, `nxdomain`, `failed`). When the name is NXDOMAIN from two resolvers, Recon shows one notice, "This domain does not resolve", and the checks that would only grade an absent domain are skipped with that reason. WHOIS maps "no output" and "no match" to "not registered or not published", not an unknown error | Recorded resolver answers |
 | 6, **done** | R7 | **Private and reserved addresses** are refused once, in the normalizer's answer, with one sentence ("This is a private address; CrawlR only looks up public ones"), before any third party is asked. The ASN module stops reading an org name out of a page title | Unit tests per range, v4 and v6 |
 | 7, **done** for R12 and R13 | R12, R13, R14, R15 | **Outside sources.** Check the OTX and Anubis endpoints against their documentation and fix or retire them (retiring a source needs your OK). Await the harvester's cancelled tasks. Show a crt.sh failure on the Subdomains and Certificate history cards. Trace the 10 second WHOIS. One retry with backoff on a connection or DNS error for the single-request sources (XposedOrNot, Gravatar, InternetDB, RIPE). A cached failure says it is one and offers "Try again". Look at whether the username tools need their own resolver budget | Recorded responses, no live calls |
-| 8 | R11 | Quote a multi-word handle in the dork builder | `tools` unit test |
+| 8, **done** | R11 | Quote a multi-word handle in the dork builder | `tools` unit test |
 
 Decisions (owner, 2026-12-14):
 
@@ -311,3 +311,9 @@ Known limits of PR 7:
 - A WHOIS record that only the registrar holds (registrant detail on some `.com` domains) is lost when the registrar takes more than 4 s.
 - The spoofed-browser check was not done: a different User-Agent was not tried against OTX or the old Anubis host, since getting round a block is not something CrawlR should do anyway.
 - Run live, local: the harvester on `example.com` and `crawlr.lol`, WHOIS on both, and one Recon run on `crawlr.lol` in the browser in which crt.sh failed and all three cards said so. No "Task exception" line in the server log.
+
+Known limits of PR 8:
+
+- A handle that is one plain word (letters, digits, `_`, `.`, `-`) is still left bare, as before: a search engine reads one word the same with or without quotes. Anything else, including a handle that starts with `-` or contains `:`, is quoted so it cannot act as a search operator.
+- A leading `@` is taken off a handle, and a quote mark inside any field is dropped.
+- The three search buttons open the query on Google, Bing or DuckDuckGo. They were not clicked in testing: the query text was read on the page.

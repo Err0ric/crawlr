@@ -2,6 +2,7 @@
 import { writeHistory } from "./present.js";
 import { $, $$, h, raw, esc, link, store, toast, post, postAi, aiAvailable, aiCost, providerName, looksLikeHeaders, fmtNum } from "./core.js";
 import { md5 } from "./md5.js";
+import { dorkQuery } from "./dork.js";
 import { parseCoords } from "./geo.js";
 import { positionHtml } from "./imagemeta.js";
 
@@ -141,18 +142,10 @@ const PLATFORMS = [
 const chosen = new Set(store.get("crawlr_v2_dork_sites", []));
 $("#dkPlatforms").innerHTML = PLATFORMS.map((g) => h`
   <fieldset class="plat"><legend>${g.cat}</legend>${raw(g.items.map(([label, site]) => h`<button type="button" class="chip-btn" data-site="${site}" aria-pressed="${chosen.has(site)}">${label}</button>`).join(""))}</fieldset>`).join("");
-const q = (s) => `"${s.replace(/"/g, "")}"`;
 function buildDork() {
-  const v = (id) => $(id).value.trim();
-  const [name, user, email, loc, emp, kw] = ["#dkName", "#dkHandle", "#dkMail", "#dkLoc", "#dkEmp", "#dkKw"].map(v);
-  const parts = [];
-  if (name && user) parts.push(`(${q(user)} OR ${q(name)})`); else if (name) parts.push(q(name)); else if (user) parts.push(user);
-  for (const x of [loc, emp, email]) if (x) parts.push(q(x));
-  const kws = kw.split(",").map((s) => s.trim()).filter(Boolean);
-  if (kws.length === 1) parts.push(q(kws[0])); else if (kws.length > 1) parts.push(`(${kws.map(q).join(" OR ")})`);
-  const sites = [...chosen].map((s) => (s.startsWith("filetype:") ? s : `site:${s}`));
-  if (sites.length === 1) parts.push(sites[0]); else if (sites.length > 1) parts.push(`(${sites.join(" OR ")})`);
-  const query = parts.join(" ");
+  const v = (id) => $(id).value;
+  // The query itself is built in dork.js, which has no page in it and is tested on its own.
+  const query = dorkQuery({ name: v("#dkName"), handle: v("#dkHandle"), email: v("#dkMail"), location: v("#dkLoc"), employer: v("#dkEmp"), keywords: v("#dkKw"), sites: [...chosen] });
   $("#dkQuery").textContent = query || "Fill in any field to build a query.";
   $("#dkQuery").classList.toggle("placeholder", !query);
   $$("#dkSearch, #dkCopy, #dkBing, #dkDdg").forEach((b) => (b.disabled = !query));

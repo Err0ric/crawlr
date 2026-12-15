@@ -35,6 +35,7 @@ node tests/js/adult.test.mjs
 node tests/js/variants.test.mjs
 node tests/js/absent.test.mjs
 node tests/js/sources.test.mjs
+node tests/js/dork.test.mjs
 node tests/js/exif.test.mjs
 node tests/js/geo.test.mjs
 node tests/js/recondomain.test.mjs
