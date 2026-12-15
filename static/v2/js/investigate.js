@@ -675,7 +675,7 @@ function summary() {
   const found = isName ? plural(items.filter((i) => i.tier === "people").length, "candidate") : plural(items.filter(isFinding).length, "finding");
   // Text with a space was not searched as typed, and its spellings were checked instead.
   const spelled = state.nameInvalid && state.type === "username" ? items.filter((i) => i.tier === "handles") : [];
-  if (spelled.length) { const n = spelled.filter((i) => i.check).length, ex = spelled.filter((i) => i.check === "exists").length; const said = `not searched as typed · ${plural(n, "spelling")} checked · ${ex} ${ex === 1 ? "exists" : "exist"}`; return { items, t, log: `${state.cancelled ? "Cancelled · " : ""}${said[0].toUpperCase()}${said.slice(1)}`, head: `${TYPE_LABEL[state.type]} · ${said}` }; }
+  if (spelled.length) { const n = spelled.filter((i) => i.check).length, ex = spelled.filter((i) => i.check === "exists").length, bad = spelled.filter((i) => i.check === "failed" || i.check === "unknown").length; const said = `not searched as typed · ${plural(n, "spelling")} checked · ${ex} ${ex === 1 ? "exists" : "exist"}${bad ? ` · ${bad} could not be checked` : ""}`; return { items, t, log: `${state.cancelled ? "Cancelled · " : ""}${said[0].toUpperCase()}${said.slice(1)}`, head: `${TYPE_LABEL[state.type]} · ${said}` }; }
   if (state.nameInvalid) return { items, t, log: `Not searched: that is not a usable ${state.type === "phone" ? "phone number" : state.type === "username" ? "username" : "name"}`, head: `${TYPE_LABEL[state.type]} · not searched` };
   return { items, t, log: `${state.cancelled ? "Cancelled · partial results · " : ""}${tallyText(t)} · ${found}`, head: `${TYPE_LABEL[state.type]} · ${found} · ${tallyText(t)}${state.cancelled ? " · cancelled, partial" : ""}` };
 }

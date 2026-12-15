@@ -144,5 +144,11 @@ const spell = V.spellings("Err 0ric");
   ok(/label: "Full search", pivot: "investigate"/.test(ev), "the full search is the row's button");
 }
 
+// The case's head line counts the spellings that could not be checked apart from the rest.
+{
+  const src = fs.readFileSync(new URL("../../static/v2/js/investigate.js", import.meta.url), "utf8");
+  ok(/bad = spelled\.filter\(\(i\) => i\.check === "failed" \|\| i\.check === "unknown"\)\.length/.test(src) && /\$\{bad \? ` · \$\{bad\} could not be checked` : ""\}/.test(src), "the head line says how many spellings could not be checked");
+}
+
 console.log(bad ? `${bad} of ${n} failed` : `all ${n} spelling checks pass`);
 if (bad) process.exit(1);
