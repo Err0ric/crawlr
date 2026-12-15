@@ -381,3 +381,10 @@ Found there, true everywhere:
 - **A second case of spellings inside a minute lost two of its six checks.** The probe route allowed 10 a minute and each such case sends six. It now allows 20, so three cases in a row finish and a fourth is refused. (This replaces the "10 a minute" limit noted under PR 3.)
 - **The case's head line** said "6 spellings checked" when two had been refused. It now adds "2 could not be checked".
 
+Maigret and letter case, measured the same day on `Err0ric` and `err0ric`, two runs each with a pause before every run:
+
+- 19 accounts as typed, 18 in lower case, about 14% of sites not reached each time.
+- No site answered for the lower-case spelling only, so Maigret has no site like Sherlock's Docker Hub and needs no second lower-case run.
+- OpenStreetMap answered for the typed spelling only, both times. Its names keep their case, so lower-casing the handle for Maigret would lose it. The handle is sent as typed, as before.
+- Championat and Steam came and went between runs of the same spelling: noise, not case.
+
