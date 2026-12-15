@@ -6,6 +6,7 @@ globalThis.document = { querySelector: () => null, querySelectorAll: () => [], a
 globalThis.window = globalThis; globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 globalThis.location = { hash: "", origin: "http://localhost" }; globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 const { harvestCard } = await import("../../static/v2/js/renderers.js");
+const { readEmailAccounts } = await import("../../static/v2/js/deep.js");
 
 let wrong = 0;
 const fail = (...a) => { wrong++; console.log("FAIL", ...a); };
@@ -36,6 +37,36 @@ for (const [what, re] of [
   ["Certificate history says the logs could not be read", /if \(!s\) return d\.ct_failed === true \? card\("Certificate history", tag\("failed", "bad"\)/],
   ["Subdomains says its list may be short", /d\.ct_failed === true \? h`<p class="card-lead" data-ct-failed>Certificate logs \(crt\.sh\) could not be read\./],
 ]) if (!re.test(rec)) fail(what);
+
+// ---- a saved answer in which a lookup did not answer, and a Maigret run that missed sites -----
+{
+  const R = await import("../../static/v2/js/renderers.js");
+  const cardOf = (key, data) => { for (const name of ["sourceCard", "renderSource", "cardFor"]) if (typeof R[name] === "function") return R[name](key, data); return null; };
+  const src = { github_commits: { state: "ok", total: 1, seen: 1 }, github_users: { state: "none" }, openpgp: { state: "failed", error: "Could not connect to the source.", error_code: "unreachable" } };
+  const base = { email: "test@example.com", accounts: [], keys: [], unattributed: null, sources: src };
+  const saved = readEmailAccounts({ ...base, cached: true, cached_incomplete: true, cached_age: 200, cached_for: 400, retry_in: 0 });
+  if (!saved?.saved || saved.saved.age !== 200 || saved.saved.kept_for !== 400 || saved.saved.retry_in !== 0) fail("the reader drops the saved-answer fields", JSON.stringify(saved?.saved));
+  if (readEmailAccounts({ ...base, cached: true })?.saved || readEmailAccounts({ ...base, cached: false, cached_incomplete: true })?.saved) fail("a complete or fresh answer is called a saved incomplete one");
+  if (readEmailAccounts({ ...base, cached: true, cached_incomplete: true, cached_age: "<b>", retry_in: -5 })?.saved?.age !== 0) fail("the saved-answer numbers are not read as numbers");
+  const ren = fs.readFileSync(new URL("../../static/v2/js/renderers.js", import.meta.url), "utf8"), inv = fs.readFileSync(new URL("../../static/v2/js/investigate.js", import.meta.url), "utf8");
+  for (const [what, re] of [
+    ["the card says it is a saved answer and offers Try again", /data-saved-answer>This is a saved answer from [^\n]*?did not answer\. CrawlR keeps such an answer for ten minutes[^\n]*?<button type="button" class="btn btn-sm" data-retry-source="emailAccounts">Try again<\/button>/],
+    ["the saved line is only shown with a lookup down", /const savedLine = r\.saved && down\.length \?/],
+    ["the account card says how much of a run was not reached", /data-unreached>\$\{title\} could not reach about \$\{gap\}% of its sites this run\. Those are unknown, not "no account"\./],
+  ]) if (!re.test(ren)) fail(what);
+  for (const [what, re] of [
+    ["Try again is one request, on a click, with fresh", /runSource\(`\$\{EMAIL_ACCOUNTS_SOURCE\} \(asked again\)`, "\/api\/recon\/email-accounts", \{ email: state\.target, fresh: true \}/],
+    ["Try again does nothing without a saved answer or during a run", /if \(retrying \|\| state\.running \|\| state\.type !== "email" \|\| !state\.target \|\| !readEmailAccounts\(state\.collected\.emailAccounts\)\?\.saved\) return;/],
+    ["a failed retry keeps the saved answer", /state\.collected\.emailAccounts = before;/],
+  ]) if (!re.test(inv)) fail(what);
+  // Every name the handler uses is imported or defined in the file (a missing import only shows on a click).
+  const handler = inv.slice(inv.indexOf("async function retryEmailAccounts()"), inv.indexOf("async function runSpellings("));
+  for (const name of ["readEmailAccounts", "sourceOutcome", "runSource", "renderLedger", "renderSourceCards", "saveHistory", "toast", "EMAIL_ACCOUNTS_SOURCE"]) {
+    if (!handler.includes(name)) continue;
+    if (!new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from|function ${name}\\(|const ${name} =`).test(inv)) fail("the Try again handler uses a name the file does not have:", name);
+  }
+  if ((inv.match(/fresh: true/g) || []).length !== 1) fail("fresh is sent from more than one place");
+}
 
 console.log(wrong ? `${wrong} failed` : "outside sources: the harvest card and the crt.sh failure lines pass");
 if (wrong) process.exit(1);

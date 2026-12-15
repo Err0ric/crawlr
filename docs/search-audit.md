@@ -17,7 +17,8 @@ Every search entry point, run against one input matrix, with the root cause of e
 | R9 "does not exist" is not a state | **fixed** | PR 5 |
 | R7 private and reserved addresses | **fixed** | PR 6 |
 | R12 and R13 outside sources, WHOIS delay | **fixed** | PR 7 |
-| R14 cached failure not labelled, R15 resolver budget | open | follow-up to PR 7 |
+| R14 cached failure not labelled | **fixed** | PR 9 |
+| R15 resolver budget | **partly**: a starved Maigret run now says it failed. The starvation itself is not fixed | PR 9 |
 | R11 dork quoting | **fixed** | PR 8 |
 | R16 letter case changes Sherlock's answer on a few sites | **fixed** for the lower-case-only site found so far (Docker Hub) | Sherlock case PR |
 
@@ -317,3 +318,24 @@ Known limits of PR 8:
 - A handle that is one plain word (letters, digits, `_`, `.`, `-`) is still left bare, as before: a search engine reads one word the same with or without quotes. Anything else, including a handle that starts with `-` or contains `:`, is quoted so it cannot act as a search operator.
 - A leading `@` is taken off a handle, and a quote mark inside any field is dropped.
 - The three search buttons open the query on Google, Bing or DuckDuckGo. They were not clicked in testing: the query text was read on the page.
+
+What PR 9 found (R14, R15):
+
+- **R14.** A saved `email-accounts` answer in which a lookup did not answer now says that it is one, how old it is, and offers "Try again". The server asks its sources again only when that saved answer is at least 30 seconds old, so the button cannot become a retry loop. A complete saved answer is never asked again.
+- **R15, measured.** Maigret on `Err0ric`, with a four minute pause before each group:
+
+| Connections | First run | Run started straight after |
+|---|---|---|
+| 20 | 16 accounts, 25.7% of sites not reached | 0 accounts, 99.8% not reached |
+| 40 | 16 accounts, 28.5% not reached | 0 accounts, 99.8% not reached |
+| 100 (default) | 19 accounts, 14.9% not reached | 0 accounts, 97.7% not reached |
+
+  The number of connections makes no difference. One sweep of about 500 site names uses up the resolver's allowance and the next sweep fails nearly every lookup, whichever of Maigret's two resolvers is used. A one-per-second lookup of a single name through the system resolver kept answering throughout, so it is the bulk of different names that is refused. Seen on the test machine's network only; production was not measured.
+- **The part that was a bug.** A starved run came back as `total: 0, sites_checked: 509` with no error: "nothing found" for a run that reached almost nothing. Maigret prints its own share of unreached sites; from 50% up the answer is now a failed source ("Maigret could not reach 99.8% of its sites, most of them because a name lookup failed. That says nothing about this handle."), and below that the card says what share was not reached.
+
+Known limits of PR 9:
+
+- The resolver starvation is not fixed. A second Maigret run within a few minutes of the first still fails on this network; it now says so. Lowering the connection count does not help, so it was left at Maigret's default (`MAIGRET_CONNECTIONS` changes it).
+- Even a good run misses 15 to 29% of Maigret's sites here. The card says so; the sites are not asked again.
+- Sherlock was not measured for the same thing. It may have the same silent gap.
+- "Try again" was clicked through in a local browser with the server's answers replaced by recorded shapes, not against the live sources.

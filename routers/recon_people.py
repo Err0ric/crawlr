@@ -23,6 +23,8 @@ class NameSearchRequest(BaseModel):
 
 class EmailAccountsRequest(BaseModel):
     email: str = Field(max_length=320)
+    # "Try again" on a saved answer in which a source did not answer. Ignored for a complete one.
+    fresh: bool = False
 
 
 class GithubActivityRequest(BaseModel):
@@ -43,7 +45,7 @@ async def name_search(req: NameSearchRequest):
 @router.post("/email-accounts")
 async def email_accounts(req: EmailAccountsRequest):
     """GitHub accounts and OpenPGP keys tied to an address. Three requests to two fixed hosts."""
-    return await run_email_accounts(validate.email(req.email))
+    return await run_email_accounts(validate.email(req.email), fresh=req.fresh)
 
 
 @router.post("/github-activity")
