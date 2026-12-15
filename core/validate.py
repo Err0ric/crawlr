@@ -14,9 +14,13 @@ from urllib.parse import urlsplit
 
 from fastapi import HTTPException
 
+from core import normalize
+
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,63}$")
-HOSTNAME_RE = re.compile(r"^(?=.{1,253}$)(?:[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$")
+# A host name as other modules check one they were handed. `host` below does not use it: a typed
+# host is read by core.normalize, which holds the same pattern for the lower-case form.
+HOSTNAME_RE = re.compile(normalize.HOSTNAME_RE.pattern, re.I)
 
 # Second-level public suffixes that are common enough to matter for "same site" checks.
 # This is deliberately small; it only has to stop a.co.uk and b.co.uk from looking related.
@@ -42,8 +46,11 @@ def username(value: str) -> str:
 
 
 def email(value: str) -> str:
-    v = (value or "").strip()
-    if len(v) > 254 or not EMAIL_RE.fullmatch(v) or v.startswith("-") or ".." in v:
+    """An address as core.normalize reads it: "mailto:", angle brackets and a display name
+    taken off, the domain in lower case and in its ASCII form. The local part is kept as typed."""
+    found = normalize.target(value)
+    v = found["value"] if found["kind"] == "email" else ""
+    if not v or len(v) > 254 or not EMAIL_RE.fullmatch(v) or v.startswith("-") or ".." in v:
         raise _bad("Enter a valid email address.")
     return v
 
@@ -122,32 +129,38 @@ def is_ip(value: str) -> bool:
 
 
 def host(value: str, *, allow_ip: bool = True) -> str:
-    """Normalize a domain or IP typed by a user: strips scheme, path, port and a trailing dot."""
-    v = (value or "").strip().lower()
-    if "://" in v:
-        v = urlsplit(v).hostname or ""
-    v = v.split("/")[0].split("?")[0].rstrip(".")
-    if v.count(":") == 1:          # host:port (bare IPv6 has more than one colon)
-        v = v.split(":")[0]
-    v = v.strip("[]")
-    if is_ip(v):
+    """A domain or IP typed by a user, in the one form every lookup uses. core.normalize
+    takes off a scheme, credentials, a port, a path and a trailing dot, lower-cases the name,
+    turns an internationalized name into its ASCII form and spells an IP address canonically."""
+    found = normalize.target(value)
+    if found["kind"] == "ip":
         if not allow_ip:
             raise _bad("Enter a domain name, not an IP address.")
-        return v
-    if not HOSTNAME_RE.fullmatch(v):
+        return found["value"]
+    if found["kind"] != "host":
         raise _bad("Enter a valid domain name or IP address." if allow_ip else "Enter a valid domain name.")
-    return v
+    return found["value"]
 
 
 def http_url(value: str) -> str:
-    """A URL or bare host for the redirect tracer. Returns an absolute http(s) URL."""
+    """A URL or bare host for the redirect tracer. Returns an absolute http(s) URL whose host
+    is in the form `host` returns: ASCII for an internationalized name, brackets for IPv6."""
     v = (value or "").strip()
     if not re.match(r"^https?://", v, re.I):
-        v = "https://" + v
-    parts = urlsplit(v)
+        bare = normalize.target(v)
+        v = "https://" + (f"[{bare['value']}]" if bare["kind"] == "ip" and ":" in bare["value"] and "/" not in v else v)
+    try:
+        parts = urlsplit(v)
+        name, port = parts.hostname or "", parts.port
+    except ValueError:
+        raise _bad("Enter a valid domain name or IP address.")
     if parts.username or parts.password:
         raise _bad("URLs with credentials are not supported.")
-    host(parts.hostname or "")
+    clean = host(name)
+    if clean != name.rstrip("."):
+        # The host was typed in its Unicode spelling: the request goes to the ASCII one.
+        netloc = (f"[{clean}]" if ":" in clean else clean) + (f":{port}" if port else "")
+        v = parts._replace(netloc=netloc).geturl()
     return v
 
 

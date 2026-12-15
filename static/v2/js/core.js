@@ -332,8 +332,6 @@ export async function postAi(url, body, signal) {
 const RE = {
   email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
   domain: /^[a-z0-9]([a-z0-9-]*\.)+[a-z]{2,}$/i,
-  ip: /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/,
-  asn: /^AS\d+$/i,
   hash: /^[a-f0-9]{32}$|^[a-f0-9]{40}$|^[a-f0-9]{64}$/i,
   name: /^[A-Za-z]{2,}\s+[A-Za-z]{2,}/,
 };
@@ -346,7 +344,6 @@ export const looksLikeHeaders = (t) =>
 const TLDS = new Set(("com org net edu gov mil int io co dev app ai me us uk ca au de fr it es nl br ru cn jp kr in za mx ar cl se no fi dk pl cz at ch be pt ie nz sg hk tw ph th id my vn ae sa il tr gr ro hu bg hr sk si lt lv ee is lu mt cy eu ua by kz pk bd ng ke eg ma " +
   "info biz name pro museum coop aero cat jobs mobi tel travel asia post xxx xyz online site store tech space fun icu top wang club vip shop work ltd group live cloud digital world center network systems " +
   "solutions agency media design studio email zone guru ninja rocks lol wtf gg tv cc ly fm to sh so gl ws la page blog news tools security link run host website tk ml ga cf gq su").split(" "));
-const isDomain = (t) => RE.domain.test(t) && TLDS.has(t.split(".").pop().toLowerCase());
 
 // A person's name of two or more words, as the server's person_name accepts it: letters from any
 // script with hyphens, apostrophes, periods or a middle dot. A word with a dot between two longer
@@ -386,19 +383,119 @@ export function looksLikePhone(input) {
   return digits >= 7 && digits <= 15 && body.split(/[\s\-./()]+/).filter(Boolean).every((g) => g.length <= 8);
 }
 
-export function detect(input) {
-  const t = String(input ?? "").trim();
-  if (!t) return "";
-  if (looksLikeHeaders(t)) return "headers";
+// ---- one reading of a typed target ---------------------------------------------------------------
+// People paste a target as they found it: a URL with a scheme, a path and a port, an address in
+// angle brackets or after "mailto:", a domain with a trailing dot or in its Unicode spelling, an
+// IPv6 address in brackets. normalizeTarget reads that text once and says what it is and what its
+// plain form is. core/normalize.py is the same function on the server, and
+// tests/fixtures/target_text.json holds the pairs both suites assert: change the two together.
+//   kind      "email", "ip", "asn", "host" or "" (anything else: a handle, a name, a phone number, a hash)
+//   value     the plain form (ASCII and lower case for a host; the local part of an address as typed)
+//   display   the Unicode spelling of an internationalized name, when it differs from value
+//   explicit  the text had a scheme ("https://" or "//"), so the host is a host whatever its last label is
+const SCHEME = /^[a-z][a-z0-9+.\-]*:\/\//i, MAILTO = /^mailto:/i, BRACKETED = /^(?:[\s\S]*\s)?<([^<>\s]+)>$/;
+const EMAIL_TEXT = /^([^\s@<>:/,]+)@([^\s@<>:/?#,]+)$/, ASN_TEXT = /^as\s*(\d{1,10})$/i, PORT = /^\d{1,5}$/;
+const IPV4 = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+const V6_BRACKET = /^\[([^\[\]]+)\](?::(\d{1,5}))?$/;
+// ASCII that never appears in a host name. Non-ASCII is left for the IDNA step to judge.
+const BAD_ASCII = /[\x00-\x2c\x2f\x3a-\x40\x5b-\x5e\x60\x7b-\x7f]/;
+const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/;
+const other = (value) => ({ kind: "", value, display: "", explicit: false });
+// The canonical spelling of an IPv6 address, or "" when the text is not one. The URL parser does
+// the reading; a zone ("%eth0") is refused, as on the server.
+function ipv6(text) {
+  if (text.includes("%") || !text.includes(":") || /[^0-9a-f:.]/i.test(text)) return "";
+  try { return new URL(`http://[${text}]/`).hostname.slice(1, -1); } catch { return ""; }
+}
+// One label in its ASCII form, or "" when it cannot be a label. The URL parser does the IDNA step.
+function asciiLabel(label) {
+  if (/^[\x00-\x7f]*$/.test(label)) return label;
+  let out = "";
+  try { out = new URL(`http://${label}.a/`).hostname.slice(0, -2); } catch { return ""; }
+  return out.includes(".") || !/^[a-z0-9-]+$/.test(out) ? "" : out;
+}
+function hostText(text) {
+  const host = text.toLowerCase();
+  if (!host.includes(".") || BAD_ASCII.test(host) || /\s/u.test(host)) return ["", ""];
+  const labels = host.split(".").map(asciiLabel);
+  if (!labels.every(Boolean)) return ["", ""];
+  const ascii = labels.join(".");
+  return HOSTNAME.test(ascii) ? [ascii, host] : ["", ""];
+}
+function emailText(text) {
+  let candidate = text;
+  if (MAILTO.test(candidate)) candidate = candidate.replace(MAILTO, "").split("?")[0];
+  else { const m = BRACKETED.exec(candidate); if (m && m[1].includes("@")) candidate = m[1]; }
+  const m = EMAIL_TEXT.exec(candidate);
+  if (!m) return null;
+  let [, local, domain] = m;
+  if (domain.endsWith(".") && !domain.endsWith("..")) domain = domain.slice(0, -1);
+  const [ascii, unicode] = hostText(domain);
+  // Not a domain this function can spell. It is still an address, so it is refused as one.
+  if (!ascii) return { kind: "email", value: `${local}@${domain.toLowerCase()}`, display: "", explicit: false };
+  return { kind: "email", value: `${local}@${ascii}`, display: unicode !== ascii ? `${local}@${unicode}` : "", explicit: false };
+}
+export function normalizeTarget(input) {
+  const raw = String(input ?? "").trim();
+  // Invisible format characters (direction marks around a pasted address) are not part of it.
+  const text = raw.replace(/\p{Cf}/gu, "").trim();
+  if (!text || text.includes(",")) return other(raw);
+  const explicit = SCHEME.test(text) || text.startsWith("//");
+  if (!explicit || MAILTO.test(text)) { const found = emailText(text); if (found) return found; }
+  const asn = ASN_TEXT.exec(text);
+  if (asn) return { kind: "asn", value: "AS" + (asn[1].replace(/^0+/, "") || "0"), display: "", explicit: false };
+  if (/\s/u.test(text)) return other(raw);
+  // A host, with whatever a URL puts around it: scheme, credentials, port, path, query, fragment.
+  const rest = SCHEME.test(text) ? text.replace(SCHEME, "") : explicit ? text.slice(2) : text;
+  let authority = rest.split(/[/?#]/)[0];
+  if (authority.includes("@")) { if (!explicit) return other(raw); authority = authority.slice(authority.lastIndexOf("@") + 1); }
+  const colons = authority.split(":").length - 1;
+  const bracketed = V6_BRACKET.exec(authority);
+  if (bracketed || colons >= 2) { const addr = ipv6(bracketed ? bracketed[1] : authority); return addr ? { kind: "ip", value: addr, display: "", explicit } : other(raw); }
+  let host = authority;
+  if (colons === 1) { const [h0, port] = authority.split(":"); if (!PORT.test(port)) return other(raw); host = h0; }
+  if (host.endsWith(".") && !host.endsWith("..")) host = host.slice(0, -1);
+  if (IPV4.test(host)) return { kind: "ip", value: host, display: "", explicit };
+  const [ascii, unicode] = hostText(host);
+  if (!ascii) return other(raw);
+  return { kind: "host", value: ascii, display: unicode !== ascii ? unicode : "", explicit };
+}
+
+// What a typed target is and the text a run should use for it. Every box asks this, so a pasted
+// URL, an address in angle brackets or an IPv6 address is read the same way wherever it is typed.
+//   text     the target to run: the plain form for an address, a host, an IP or an ASN; else the text as typed
+//   type     what detect() answers
+//   known    "domain" when the text had a scheme, so the host is a domain even if the list of
+//            top-level domains above does not have its last label (pass it to reconType)
+//   display  the Unicode spelling of an internationalized name, for the "read as" line
+export function readTarget(input) {
+  const raw = String(input ?? "").trim();
+  if (!raw) return { text: "", type: "", known: "", display: "" };
+  if (looksLikeHeaders(raw)) return { text: raw, type: "headers", known: "", display: "" };
+  const n = normalizeTarget(raw);
+  if (n.kind === "email" && RE.email.test(n.value)) return { text: n.value, type: "email", known: "", display: n.display };
+  if (n.kind === "asn" || n.kind === "ip") return { text: n.value, type: n.kind, known: "", display: "" };
+  // A dotted name is a domain when it came with a scheme or ends in a listed top-level domain.
+  // "word.word" with neither stays what it was: a handle.
+  if (n.kind === "host" && (n.explicit || TLDS.has(n.value.split(".").pop()))) return { text: n.value, type: "domain", known: n.explicit ? "domain" : "", display: n.display };
+  return { text: raw, type: detectText(raw), known: "", display: "" };
+}
+function detectText(t) {
   if (t.includes(",")) return "multi";
   if (RE.email.test(t)) return "email";
-  if (RE.asn.test(t)) return "asn";
-  if (RE.ip.test(t)) return "ip";
   if (RE.hash.test(t)) return "hash";
   if (looksLikePhone(t)) return "phone";
-  if (isDomain(t)) return "domain";
   if (RE.name.test(t) || looksLikeName(t)) return "name";
   return "username";
+}
+export const detect = (input) => readTarget(input).type;
+// The line under a box when the target that will run is not the text as typed: a URL cut down to
+// its host, an address taken out of angle brackets, an internationalized name in its ASCII form.
+// "" when the two are the same.
+export function readAs(input) {
+  const raw = String(input ?? "").trim(), r = readTarget(raw);
+  if (!r.text || r.text === raw) return "";
+  return r.display && r.display !== r.text ? `Read as ${r.text} (${r.display})` : `Read as ${r.text}`;
 }
 export const TYPE_LABEL = { email: "Email", username: "Username", domain: "Domain", ip: "IP address", asn: "ASN", hash: "Hash", phone: "Phone", name: "Name", headers: "Email headers", multi: "Multiple targets" };
 export const INVESTIGATE_TYPES = ["username", "email", "hash", "phone", "name"];

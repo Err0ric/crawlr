@@ -1,0 +1,936 @@
+{
+ "comment": "What core.normalize.target (server) and normalizeTarget in static/v2/js/core.js (page) must make of a typed target. Both suites assert every case. Reserved names and documentation addresses only.",
+ "cases": [
+  {
+   "in": "Err0ric",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "Err0ric"
+  },
+  {
+   "in": "  Err0ric  ",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "Err0ric"
+  },
+  {
+   "in": "@Err0ric",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "@Err0ric"
+  },
+  {
+   "in": "err.0ric",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "err.0ric"
+  },
+  {
+   "in": "err_0ric",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "err_0ric"
+  },
+  {
+   "in": "err-0ric",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "err-0ric"
+  },
+  {
+   "in": "Err 0ric",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "Err 0ric"
+  },
+  {
+   "in": "12345",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "12345"
+  },
+  {
+   "in": "\u00e9rr0ric",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "\u00e9rr0ric"
+  },
+  {
+   "in": "\u0451\u0440\u0438\u043a",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "\u0451\u0440\u0438\u043a"
+  },
+  {
+   "in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "in": "Jane Doe",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "Jane Doe"
+  },
+  {
+   "in": "John Q Public",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "John Q Public"
+  },
+  {
+   "in": "Doe, Jane",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "Doe, Jane"
+  },
+  {
+   "in": "+1 202 555 0100",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "+1 202 555 0100"
+  },
+  {
+   "in": "202.555.0100",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "202.555.0100"
+  },
+  {
+   "in": "2024-01-15",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "2024-01-15"
+  },
+  {
+   "in": "15/01/2024",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "15/01/2024"
+  },
+  {
+   "in": "3.14159265",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "3.14159265"
+  },
+  {
+   "in": "1-800-FLOWERS",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "1-800-FLOWERS"
+  },
+  {
+   "in": "44d88612fea8a8f36de82e1278abb02f",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "44d88612fea8a8f36de82e1278abb02f"
+  },
+  {
+   "in": "",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": ""
+  },
+  {
+   "in": "   ",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": ""
+  },
+  {
+   "in": "example.com",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "EXAMPLE.COM",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "Example.Com",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "  example.com  ",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "www.example.com",
+   "kind": "host",
+   "value": "www.example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "sub.example.co.uk",
+   "kind": "host",
+   "value": "sub.example.co.uk",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "_dmarc.example.com",
+   "kind": "host",
+   "value": "_dmarc.example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "http://example.com",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": true
+  },
+  {
+   "in": "https://example.com",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": true
+  },
+  {
+   "in": "HTTPS://EXAMPLE.COM",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": true
+  },
+  {
+   "in": "ftp://example.com",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": true
+  },
+  {
+   "in": "//example.com",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": true
+  },
+  {
+   "in": "example.com/",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "https://example.com/",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": true
+  },
+  {
+   "in": "https://www.example.com/path?x=1#f",
+   "kind": "host",
+   "value": "www.example.com",
+   "display": "",
+   "explicit": true
+  },
+  {
+   "in": "example.com/path/to",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "example.com?x=1",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "example.com#frag",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "example.com:443",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "https://example.com:8443/x",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": true
+  },
+  {
+   "in": "example.com.",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "https://example.com./",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": true
+  },
+  {
+   "in": "https://user:pw@example.com/",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": true
+  },
+  {
+   "in": "\u200eexample.com\u200f",
+   "kind": "host",
+   "value": "example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "john.smith",
+   "kind": "host",
+   "value": "john.smith",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "john.smith/",
+   "kind": "host",
+   "value": "john.smith",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "https://john.smith",
+   "kind": "host",
+   "value": "john.smith",
+   "display": "",
+   "explicit": true
+  },
+  {
+   "in": "example.photography",
+   "kind": "host",
+   "value": "example.photography",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "does-not-exist.example",
+   "kind": "host",
+   "value": "does-not-exist.example",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "word.word.word",
+   "kind": "host",
+   "value": "word.word.word",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "b\u00fccher.example",
+   "kind": "host",
+   "value": "xn--bcher-kva.example",
+   "display": "b\u00fccher.example",
+   "explicit": false
+  },
+  {
+   "in": "B\u00dcCHER.example",
+   "kind": "host",
+   "value": "xn--bcher-kva.example",
+   "display": "b\u00fccher.example",
+   "explicit": false
+  },
+  {
+   "in": "https://b\u00fccher.example/pfad",
+   "kind": "host",
+   "value": "xn--bcher-kva.example",
+   "display": "b\u00fccher.example",
+   "explicit": true
+  },
+  {
+   "in": "xn--bcher-kva.example",
+   "kind": "host",
+   "value": "xn--bcher-kva.example",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "stra\u00dfe.example",
+   "kind": "host",
+   "value": "xn--strae-oqa.example",
+   "display": "stra\u00dfe.example",
+   "explicit": false
+  },
+  {
+   "in": "\u043f\u0440\u0438\u043c\u0435\u0440.example",
+   "kind": "host",
+   "value": "xn--e1afmkfd.example",
+   "display": "\u043f\u0440\u0438\u043c\u0435\u0440.example",
+   "explicit": false
+  },
+  {
+   "in": "\u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444",
+   "kind": "host",
+   "value": "xn--e1afmkfd.xn--p1ai",
+   "display": "\u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444",
+   "explicit": false
+  },
+  {
+   "in": "example.xn--p1ai",
+   "kind": "host",
+   "value": "example.xn--p1ai",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "\u65e5\u672c\u8a9e.example",
+   "kind": "host",
+   "value": "xn--wgv71a119e.example",
+   "display": "\u65e5\u672c\u8a9e.example",
+   "explicit": false
+  },
+  {
+   "in": "jos\u00e9.com",
+   "kind": "host",
+   "value": "xn--jos-dma.com",
+   "display": "jos\u00e9.com",
+   "explicit": false
+  },
+  {
+   "in": "nodots",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "nodots"
+  },
+  {
+   "in": "localhost",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "localhost"
+  },
+  {
+   "in": "exa mple.com",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "exa mple.com"
+  },
+  {
+   "in": "*.example.com",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "*.example.com"
+  },
+  {
+   "in": "a..com",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "a..com"
+  },
+  {
+   "in": "-a.com",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "-a.com"
+  },
+  {
+   "in": "a.com;id",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "a.com;id"
+  },
+  {
+   "in": "http://",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "http://"
+  },
+  {
+   "in": "http:/example.com",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "http:/example.com"
+  },
+  {
+   "in": "example.com:port",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "example.com:port"
+  },
+  {
+   "in": "example.com:123456",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "example.com:123456"
+  },
+  {
+   "in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com"
+  },
+  {
+   "in": "0x7f.1",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "0x7f.1"
+  },
+  {
+   "in": "2130706433",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "2130706433"
+  },
+  {
+   "in": "999.1.1.1",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "999.1.1.1"
+  },
+  {
+   "in": "1.2.3",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "1.2.3"
+  },
+  {
+   "in": "192.0.2.01",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "192.0.2.01"
+  },
+  {
+   "in": "user:pw@example.com",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "user:pw@example.com"
+  },
+  {
+   "in": "test@example.com",
+   "kind": "email",
+   "value": "test@example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "TEST@EXAMPLE.COM",
+   "kind": "email",
+   "value": "TEST@example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "Test@Example.Com",
+   "kind": "email",
+   "value": "Test@example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": " test@example.com ",
+   "kind": "email",
+   "value": "test@example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "test+tag@example.com",
+   "kind": "email",
+   "value": "test+tag@example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "<test@example.com>",
+   "kind": "email",
+   "value": "test@example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "Test User <test@example.com>",
+   "kind": "email",
+   "value": "test@example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "\"Test User\" <test@example.com>",
+   "kind": "email",
+   "value": "test@example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "mailto:test@example.com",
+   "kind": "email",
+   "value": "test@example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "MAILTO:test@example.com",
+   "kind": "email",
+   "value": "test@example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "mailto:test@example.com?subject=hi",
+   "kind": "email",
+   "value": "test@example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "test@example.com.",
+   "kind": "email",
+   "value": "test@example.com",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "test@b\u00fccher.example",
+   "kind": "email",
+   "value": "test@xn--bcher-kva.example",
+   "display": "test@b\u00fccher.example",
+   "explicit": false
+  },
+  {
+   "in": "test@",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "test@"
+  },
+  {
+   "in": "test@@example.com",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "test@@example.com"
+  },
+  {
+   "in": "test@example",
+   "kind": "email",
+   "value": "test@example",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "test @example.com",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "test @example.com"
+  },
+  {
+   "in": "@example.com",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "@example.com"
+  },
+  {
+   "in": "test@exa_mple",
+   "kind": "email",
+   "value": "test@exa_mple",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "a@b.com --proxy x",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "a@b.com --proxy x"
+  },
+  {
+   "in": "192.0.2.1",
+   "kind": "ip",
+   "value": "192.0.2.1",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "192.0.2.1:8080",
+   "kind": "ip",
+   "value": "192.0.2.1",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "192.0.2.1/24",
+   "kind": "ip",
+   "value": "192.0.2.1",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "http://192.0.2.1/",
+   "kind": "ip",
+   "value": "192.0.2.1",
+   "display": "",
+   "explicit": true
+  },
+  {
+   "in": "https://192.0.2.1:8443/x",
+   "kind": "ip",
+   "value": "192.0.2.1",
+   "display": "",
+   "explicit": true
+  },
+  {
+   "in": "10.0.0.1",
+   "kind": "ip",
+   "value": "10.0.0.1",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "127.0.0.1",
+   "kind": "ip",
+   "value": "127.0.0.1",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "0.0.0.0",
+   "kind": "ip",
+   "value": "0.0.0.0",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "255.255.255.255",
+   "kind": "ip",
+   "value": "255.255.255.255",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "256.1.1.1",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "256.1.1.1"
+  },
+  {
+   "in": "2001:db8::1",
+   "kind": "ip",
+   "value": "2001:db8::1",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "2001:0DB8:0:0:0:0:0:1",
+   "kind": "ip",
+   "value": "2001:db8::1",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "[2001:db8::1]",
+   "kind": "ip",
+   "value": "2001:db8::1",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "[2001:db8::1]:443",
+   "kind": "ip",
+   "value": "2001:db8::1",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "http://[2001:db8::1]/",
+   "kind": "ip",
+   "value": "2001:db8::1",
+   "display": "",
+   "explicit": true
+  },
+  {
+   "in": "https://[2001:db8::1]:8443/x",
+   "kind": "ip",
+   "value": "2001:db8::1",
+   "display": "",
+   "explicit": true
+  },
+  {
+   "in": "::1",
+   "kind": "ip",
+   "value": "::1",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "::",
+   "kind": "ip",
+   "value": "::",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "2001:db8:0:0:1:0:0:1",
+   "kind": "ip",
+   "value": "2001:db8::1:0:0:1",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "::ffff:192.0.2.1",
+   "kind": "ip",
+   "value": "::ffff:c000:201",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "fe80::1%eth0",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "fe80::1%eth0"
+  },
+  {
+   "in": "2001:db8::g",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "2001:db8::g"
+  },
+  {
+   "in": "[2001:db8::1",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "[2001:db8::1"
+  },
+  {
+   "in": "1:2",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "1:2"
+  },
+  {
+   "in": "12:34:56",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "12:34:56"
+  },
+  {
+   "in": "AS13335",
+   "kind": "asn",
+   "value": "AS13335",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "as13335",
+   "kind": "asn",
+   "value": "AS13335",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "as 13335",
+   "kind": "asn",
+   "value": "AS13335",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "AS 013335",
+   "kind": "asn",
+   "value": "AS13335",
+   "display": "",
+   "explicit": false
+  },
+  {
+   "in": "AS",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "AS"
+  },
+  {
+   "in": "ASN13335",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "ASN13335"
+  },
+  {
+   "in": "13335",
+   "kind": "",
+   "display": "",
+   "explicit": false,
+   "value": "13335"
+  }
+ ]
+}

@@ -1,5 +1,5 @@
 // Investigate mode: run sources, build the ledger, AI on request, deep dive, history, notes, export.
-import { howTag, $, $$, h, raw, esc, link, store, toast, post, postAi, ApiError, getKey, aiAvailable, aiCost, freeLeft, userAiKey, providerName, detect, TYPE_LABEL, fmtNum, fmtAgo, plural, partialGaps, sourceOutcome, sourceHasResults, sourceCoverage, coverageText, statusForAi, sourceTally, tallyText, download, slug } from "./core.js";
+import { howTag, $, $$, h, raw, esc, link, store, toast, post, postAi, ApiError, getKey, aiAvailable, aiCost, freeLeft, userAiKey, providerName, detect, readTarget, TYPE_LABEL, fmtNum, fmtAgo, plural, partialGaps, sourceOutcome, sourceHasResults, sourceCoverage, coverageText, statusForAi, sourceTally, tallyText, download, slug } from "./core.js";
 import { buildEvidence, ledgerTiers, aiSignature, isFinding, factsFor, avatarImages, hashView, hashCoverage, sourcePlan, emailParts, isFreeMail, aiPayloadFor, caseMarkdown, caseAnalysis, deepDiveUrls, ordinaryRequests, adultPassPlan, adultRefusal, makeGuardMemory, storedCase, activityReadings, offsetComparison, FOOTPRINT_NOTE } from "./evidence.js";
 import { adultHost, adultOn, adultAllowed, usernameBody, withoutAdult, scrubResponse, scrubCollected, tallyView, reportForExport, isAdultRow, adultSummary, adultCheckText, guardText, adultFound, isBlockRow, isBlocked, readBlock, blockText, blockHtml, handleOf, readiness, stripGuard, ADULT_NOTICE, ADULT_SOURCE, ADULT_LOG, ADULT_PASS_KEYS, GUARD_VERDICT, NOT_RUN_KINDS, NOT_CHECKED_BLURB, NOT_RUN_BLURB } from "./adult.js";
 import { session, MODE, normHandle, adultFor, startAdult, mayAddAdult, suspendContent, activeCase, portscanCase, deepDiveFor, makeSuspended, cleanPrefs, mayStore, sheetRowHtml, RUN_IN_PROGRESS_CASE } from "./modes.js";
@@ -1096,9 +1096,12 @@ export function cancel() {
 // opts.pivot: the run was started by a button on a case (a lead, a similar handle, "Investigate
 // this"), not typed. opts.from: "case" when that button was on the Investigate case on screen.
 export async function run(targetRaw, typeOverride, opts = {}) {
-  const target = String(targetRaw || "").trim();
+  // One reading for every box (readTarget in core.js): an address pasted in angle brackets or
+  // after "mailto:" runs as the address. A type picked by hand searches the text as typed.
+  const read = typeOverride ? null : readTarget(targetRaw);
+  const target = read ? read.text : String(targetRaw || "").trim();
   if (!target || state.running) return;
-  const type = typeOverride || detect(target);
+  const type = typeOverride || read.type;
   if (type === "multi") { toast("One target at a time for now."); return; }
   if (!["username", "email", "hash", "phone", "name"].includes(type)) { toast(`That looks like a ${(TYPE_LABEL[type] || "domain").toLowerCase()}. Pick Username under the target to search it as a handle, or run it in Recon.`, 5000); return; }
 
