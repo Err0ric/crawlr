@@ -4,7 +4,7 @@ import { normalizeAi, markdown, summaryBlock, aiStartHtml, copyPrompt, parseRepl
 import { reconBrief, resolvedHosts, mailState, nullRecords, noMailOpen } from "./brief.js";
 import { reconTimeline } from "./timeline.js";
 import { openModal, closeModal } from "./ui.js";
-import { makeLog, renderTiers, bindLedger, renderFacts, failedNotice, diffRuns, diffNotice, standaloneHtml, makeTabs, setTabCount, renderBrief, casePrint, renderVerdict, bindVerdict, skeletonCards, trailHtml } from "./workbench.js";
+import { makeLog, renderTiers, bindLedger, renderFacts, failedNotice, absentDomain, absentNotice, diffRuns, diffNotice, standaloneHtml, makeTabs, setTabCount, renderBrief, casePrint, renderVerdict, bindVerdict, skeletonCards, trailHtml } from "./workbench.js";
 import { reconTiles, writeHistory, wildcardOf, wildcardText } from "./present.js";
 import { buildCaseFile } from "./casefile.js";
 import { readTrail, trailView } from "./casework.js";
@@ -198,9 +198,13 @@ const CARDS = {
   dns: (d) => {
     const rec = d.records || {};
     const rows = Object.entries(rec).filter(([, v]) => flat(v).length).map(([t, v]) => [t, flat(v).map((x) => mono(typeof x === "object" ? JSON.stringify(x) : x)).join("<br>")]);
-    return card("DNS records", tag(`${fmtNum(d.total ?? rows.length)} records`) + (d.cloudflare_proxied ? " " + tag("Cloudflare", "warn") : ""), rows.length ? kv([...rows, ["Look up", Object.keys(rec).filter((t) => flat(rec[t]).length).map((t) => chk(evidenceUrl.dns(domainOf(), t), t)).filter(Boolean).join(" · ")]]) : muted("Answered, nothing found: no records returned."));
+    // Three answers kept apart: the name does not exist, a record type that did not answer, and no records.
+    if (d.resolves === false) return card("DNS records", tag("does not resolve", "warn"), muted(d.note || "This domain does not resolve."));
+    const unanswered = flat(d.failed_types).filter((t) => typeof t === "string" && /^[A-Z]{1,10}$/.test(t));
+    if (unanswered.length) rows.push(["No answer for", esc(unanswered.join(", ")) + " " + muted("The lookup failed, so these are unknown, not absent.")]);
+    return card("DNS records", tag(`${fmtNum(d.total ?? rows.length)} records`) + (d.cloudflare_proxied ? " " + tag("Cloudflare", "warn") : ""), rows.length ? kv([...rows.filter(([t]) => t !== "No answer for"), ...rows.filter(([t]) => t === "No answer for"), ["Look up", Object.keys(rec).filter((t) => flat(rec[t]).length).map((t) => chk(evidenceUrl.dns(domainOf(), t), t)).filter(Boolean).join(" · ")]]) : muted("Answered, nothing found: no records returned."));
   },
-  whois: (d) => d.error ? errCard("WHOIS", d) : card("WHOIS", d.privacy_protected ? tag("privacy") : "", kv([["Registrar", esc(d.registrar)], ["Created", esc(String(d.creation_date || "").slice(0, 10))], ["Updated", esc(String(d.updated_date || "").slice(0, 10))], ["Expires", esc(String(d.expiration_date || "").slice(0, 10))], ["Org", esc(d.org)], ["Country", esc(d.country)], ["Name servers", flat(d.name_servers).map((x) => mono(String(x).toLowerCase())).join("<br>")], ["Check", chk(evidenceUrl.rdap(isDomain(d.domain) ? d.domain : domainOf()), "RDAP record")]])),
+  whois: (d) => d.error_code === "not_found" ? card("WHOIS", tag("no record"), muted(d.error || "No WHOIS record.")) : d.error ? errCard("WHOIS", d) : card("WHOIS", d.privacy_protected ? tag("privacy") : "", kv([["Registrar", esc(d.registrar)], ["Created", esc(String(d.creation_date || "").slice(0, 10))], ["Updated", esc(String(d.updated_date || "").slice(0, 10))], ["Expires", esc(String(d.expiration_date || "").slice(0, 10))], ["Org", esc(d.org)], ["Country", esc(d.country)], ["Name servers", flat(d.name_servers).map((x) => mono(String(x).toLowerCase())).join("<br>")], ["Check", chk(evidenceUrl.rdap(isDomain(d.domain) ? d.domain : domainOf()), "RDAP record")]])),
   ssl: (d) => d.error_code === "tls" || (d.found === false && !d.error) ? card("TLS certificate", tag("none", "warn"), muted(d.error || "No certificate presented.")) : d.error ? errCard("TLS certificate", d) : card("TLS certificate", tag(d.days_left < 30 ? `${d.days_left} days left` : "valid", d.days_left < 30 ? "warn" : "ok"), kv([["Common name", mono(d.common_name)], ["Issuer", esc(d.issuer)], ["Valid from", esc(day(d.not_before))], ["Valid until", esc(day(d.not_after))], ["Also covers", flat(d.sans).slice(0, 12).map(mono).join("<br>") + (flat(d.sans).length > 12 ? h`<br>+${flat(d.sans).length - 12} more` : "")], ["Check", chk(evidenceUrl.crtsh(domainOf()), "Certificate logs at crt.sh")]])),
   headers: (d) => {
     if (d.error || d.found === false) return errCard("HTTP headers", d.error ? d : { error: "No response" });
@@ -308,10 +312,14 @@ function renderAll() {
   const { items, facts } = buildFindings(state.collected, state.target, state.type, { shared });
   const diff = !state.running && state.prev ? diffRuns(state.prev.keys, items) : null;
   if (diff) { const added = new Set(diff.added.map((i) => i.key)); for (const it of items) it.isNew = added.has(it.key); }
-  const failed = failedSources();
+  // A name that does not exist: one notice says so and takes the name lookups that failed for that
+  // reason out of the failed list. Everything else that failed is still listed as failed.
+  const absent = absentDomain(state.collected, tally().rows);
+  const failed = absent ? absent.failed : failedSources();
   $("#rEmpty").hidden = true;
-  $("#rNotices").innerHTML = (state.scanNote ? h`<div class="notice" role="note" id="rScanNote">${state.scanNote}</div>` : "") + sharedNotice(state.collected[TRACKER_KEY], shared) + failedNotice(failed) + (diff ? diffNotice(diff, state.prev.ts) : "");
+  $("#rNotices").innerHTML = (state.scanNote ? h`<div class="notice" role="note" id="rScanNote">${state.scanNote}</div>` : "") + absentNotice(state.target, absent) + sharedNotice(state.collected[TRACKER_KEY], shared) + failedNotice(failed) + (diff ? diffNotice(diff, state.prev.ts) : "");
   const nothing = state.running ? `<div class="empty"><h3>Collecting</h3><p>Findings appear here as each source answers.</p></div>`
+    : absent ? `<div class="empty"><h3>Nothing to grade</h3><p>This name does not resolve, so there is no site, mail setup or certificate to check. See the notice above.</p></div>`
     : failed.length ? `<div class="empty"><h3>No findings from the sources that answered</h3><p>Some sources failed, so this is not a clean bill of health. See the notice above.</p></div>`
     : `<div class="empty"><h3>No findings</h3><p>Nothing risky or exposed was found. Details from each source are below.</p></div>`;
   renderTiers($("#rLedger"), items, TIERS, new Set(store.get(checkKey(), [])), nothing, { pending: state.running ? [...pending.values()] : [] });
@@ -478,7 +486,7 @@ async function source(label, url, body, key, headers = {}) {
     state.collected[key] = d;
     if (key === TRACKER_KEY) refreshShared();
     if (isFailed(d)) { const o = sourceOutcome(d); log.set(row, `${label}: ${o.text}`, "err", o.detail); }
-    else if (d?.skipped) log.set(row, `${label} · skipped`, "skip");
+    else if (d?.skipped) log.set(row, d.skip_reason === "nxdomain" ? `${label} · skipped: the domain does not resolve` : `${label} · skipped`, "skip");
     else if (!sourceHasResults(d)) log.set(row, `${label} · nothing found`, "none");
     else log.set(row, `${label} · done`, "done");
     renderAll();

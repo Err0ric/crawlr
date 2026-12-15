@@ -18,6 +18,8 @@ import re
 
 import dns.resolver
 
+from modules import dns_lookup
+
 from core.dnspool import dns_thread
 from core.errors import error_fields
 
@@ -231,6 +233,9 @@ async def run_email_posture(domain: str) -> dict:
     if spf_all is None or dmarc_all is None:
         # Without these two answers there is nothing to grade. "No SPF record" would be a guess.
         return {"domain": domain, "found": False, **error_fields(code="dns", detail="The SPF or DMARC lookup failed")}
+    if not spf_all and not dmarc_all and mx == [] and await th(dns_lookup.name_state, domain) == "nxdomain":
+        # Nothing came back because the domain is not there. "No SPF, spoofable" would grade nothing.
+        return dns_lookup.absent(domain)
     spf_records = [t for t in spf_all if t.lower().startswith("v=spf1")]
     dmarc_records = [t for t in dmarc_all if t.lower().startswith("v=dmarc1")]
     mta_sts = next((t for t in sts or [] if t.lower().startswith("v=stsv1")), "")

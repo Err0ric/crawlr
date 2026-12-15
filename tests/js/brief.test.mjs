@@ -114,6 +114,10 @@ const panel = (collected, target, type, failed = []) => { const a = caseAnalysis
   ok(!/lookalike/.test(t), "a failed check contributes nothing");
   const gaps = reconBrief({ type: "domain", target: "example.org", failed: [{ name: "HTTP headers" }], items: [], collected: {} });
   ok(!/No flags/.test(text(gaps)), "never says 'no flags' when checks failed");
+  // A name that does not exist: said first, and never "no flags".
+  const gone = reconBrief({ type: "domain", target: "gone.example", failed: [], items: [], collected: { dns: { total: 0, records: {}, resolves: false }, email_posture: { skipped: true, skip_reason: "nxdomain", resolves: false } } });
+  ok(/^info: This name does not resolve/.test(text(gone)) && !/No flags/.test(text(gone)), "a name that does not resolve is not a clean run");
+  ok(!/does not resolve/.test(text(reconBrief({ type: "domain", target: "example.org", failed: [], items: [], collected: { dns: { total: 0, records: {}, resolves: null } } }))), "resolvers that disagree do not make a name absent");
 }
 
 console.log(bad ? `${bad} of ${n} brief checks failed` : `all ${n} brief checks pass`);

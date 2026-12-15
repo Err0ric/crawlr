@@ -14,7 +14,7 @@ Every search entry point, run against one input matrix, with the root cause of e
 | R1 silent nothing for an unusable handle | **fixed** | PR 2 |
 | R2 names never try handles | **fixed** | PR 3 |
 | R4 TLD list as a gate | **fixed** | PR 4 |
-| R9 "does not exist" is not a state | open | PR 5 |
+| R9 "does not exist" is not a state | **fixed** | PR 5 |
 | R7 private and reserved addresses | open | PR 6 |
 | R12 to R15 outside sources | open | PR 7 |
 | R11 dork quoting | open | PR 8 |
@@ -141,7 +141,7 @@ Status: **works**, **partial** (runs, but some of it is wrong or missing), **bro
 | `bücher.example`, `bücher.com` (IDN) | **username**, nothing runs | **username** | 400 "Enter a valid domain name" | **fixed in PR 1** for the server, for `bücher.com` and for any IDN typed with a scheme. Since PR 4 a bare `bücher.example` is a domain too (letters outside ASCII cannot be a handle). Before PR 4 it was still a username on the page (R4) |
 | `xn--bcher-kva.com` | domain | domain | accepted | works |
 | `xn--bcher-kva.example`, `example.photography` (TLD not on the page's list) | **username**: Sherlock and Maigret are run on the domain as if it were a handle | **username** | accepted | **fixed in PR 4**: "Domain or username?" with a button for each reading; the landing box waits for the answer, the Investigate box searches the handle and the Recon box opens the domain. Since PR 1 a scheme in front (`https://example.photography`) opens it as a domain |
-| `does-not-exist.example` (through the API) | n/a | n/a | DNS: 200, no records, no error. WHOIS: "Something went wrong with this source". Email security: `found`, "spoofable: yes". DNS hardening: two findings. TLS, headers, ASN, InternetDB, redirects, tech: "A name lookup failed" | **broken**: nothing says the domain does not exist (R9) |
+| `does-not-exist.example` (through the API) | n/a | n/a | DNS: 200, no records, no error. WHOIS: "Something went wrong with this source". Email security: `found`, "spoofable: yes". DNS hardening: two findings. TLS, headers, ASN, InternetDB, redirects, tech: "A name lookup failed" | **fixed in PR 5**: one notice, "does-not-exist.example does not resolve". DNS card "does not resolve", WHOIS card "no record", Email security and DNS hardening skipped with that reason, and the name lookups that failed for that reason named in the notice instead of the failed list |
 
 ### Emails (Investigate)
 
@@ -235,7 +235,7 @@ One PR per root cause, in this order. Each one updates the tables above.
 | 2, **done** | R1 | **No silent nothing.** When the cleaned text is no usable target, the sentence from the normalizer goes under the box and the case says "Not searched", as name and phone cases already do. When it could be something else, it offers that: "Search `Err0ric` as one handle", "Search this as a name", "Open the domain in Recon" | Route tests for each 400, JS tests for each message |
 | 3, **done** | R2 | **Names also try handles.** A name case runs the directory search as now, then checks the variants the server already builds (joined, dot, underscore, hyphen, initial plus family name, capped at 6) through the existing light probe (`handle-probe`: GitHub, the platform check, Bluesky), one at a time with a pause, and shows which variant matched. Sherlock and Maigret stay a click on a matched variant, never automatic. Two words with a digit (`Err 0ric`) get the same treatment as a handle with a space. Adult and dating sites are never part of it. To decide: whether this runs automatically or behind one "Try these handles" button | Unit tests for the variant generator over the matrix, route tests on recorded answers |
 | 4, **done** | R4 | **Dotted names.** Keep the TLD list as a hint, not a gate: a dotted name whose last label is not on the list gets a choice under the box ("Domain or username?") instead of a silent username run. A `www.` host offers its parent domain | `detect.test.mjs` cases |
-| 5 | R9 | **A domain that does not exist says so.** `run_dns` returns a state per record type (`found`, `none`, `nxdomain`, `failed`). When the name is NXDOMAIN from two resolvers, Recon shows one notice, "This domain does not resolve", and the checks that would only grade an absent domain are skipped with that reason. WHOIS maps "no output" and "no match" to "not registered or not published", not an unknown error | Recorded resolver answers |
+| 5, **done** | R9 | **A domain that does not exist says so.** `run_dns` returns a state per record type (`found`, `none`, `nxdomain`, `failed`). When the name is NXDOMAIN from two resolvers, Recon shows one notice, "This domain does not resolve", and the checks that would only grade an absent domain are skipped with that reason. WHOIS maps "no output" and "no match" to "not registered or not published", not an unknown error | Recorded resolver answers |
 | 6 | R7 | **Private and reserved addresses** are refused once, in the normalizer's answer, with one sentence ("This is a private address; CrawlR only looks up public ones"), before any third party is asked. The ASN module stops reading an org name out of a page title | Unit tests per range, v4 and v6 |
 | 7 | R12, R13, R14, R15 | **Outside sources.** Check the OTX and Anubis endpoints against their documentation and fix or retire them (retiring a source needs your OK). Await the harvester's cancelled tasks. Show a crt.sh failure on the Subdomains and Certificate history cards. Trace the 10 second WHOIS. One retry with backoff on a connection or DNS error for the single-request sources (XposedOrNot, Gravatar, InternetDB, RIPE). A cached failure says it is one and offers "Try again". Look at whether the username tools need their own resolver budget | Recorded responses, no live calls |
 | 8 | R11 | Quote a multi-word handle in the dork builder | `tools` unit test |
@@ -276,3 +276,12 @@ Known limits of PR 4:
 - A handle read from an address is searched as typed in the address. For a Mastodon-style address the instance is not part of the search.
 - `josé.garcía` (letters outside ASCII in the ending too) stays text and gets the "Not searched" sentence.
 - Clicked through in a local browser: the landing box (profile address, `john.smith`, `www.`, numbers, a bad address, Enter waiting on the buttons), the Investigate box (a profile address runs the handle) and the Recon box (`crawlr.test` runs as a domain).
+
+Known limits of PR 5:
+
+- The sources that connect to the name (TLS, HTTP headers, redirects and the like) are still asked, and still show "A name lookup failed" on their own cards and in the failed count. The notice names them as expected. They are not skipped, because Recon starts every source at once and does not wait for DNS.
+- "Does not resolve" is said only when 8.8.8.8 and 1.1.1.1 each answer NXDOMAIN. One of them failing makes it unknown, and the page then says nothing about existence.
+- A registered domain with no DNS at all (no name servers delegated) is NXDOMAIN too, so it reads "does not resolve" while WHOIS shows its record. Both cards are right; the notice lists "never registered" only as one possibility.
+- Lookalike domains still runs for a name that does not exist. It answers about other names, so it was left alone.
+- A record type that timed out is listed on the DNS card as "No answer for". Email security and DNS hardening keep their own lookups, which were already strict about failed answers.
+- Clicked through in a local browser on `does-not-exist.example`. `example.com` was run through the four modules from a script, not through the page.

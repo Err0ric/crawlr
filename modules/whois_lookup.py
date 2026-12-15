@@ -2,6 +2,7 @@ import asyncio
 import socket
 
 import whois
+import whois.exceptions
 
 from core.errors import error_fields
 
@@ -27,6 +28,14 @@ def _detect_privacy(w) -> bool:
     return False
 
 
+NO_RECORD = "No WHOIS record. The domain is not registered, or its registry does not publish one."
+
+
+def _no_record(domain: str, detail: str) -> dict:
+    """An answer, not a failure: the registry was asked and has nothing."""
+    return {"domain": domain, "found": False, **error_fields(code="not_found", message=NO_RECORD, detail=detail)}
+
+
 async def run_whois(domain: str) -> dict:
     try:
         # python-whois opens a blocking socket; keep it off the event loop.
@@ -36,6 +45,9 @@ async def run_whois(domain: str) -> dict:
             # A resolver or network blip, common right after a heavy scan. Try once more.
             await asyncio.sleep(RETRY_PAUSE)
             w = await asyncio.wait_for(asyncio.to_thread(whois.whois, domain), timeout=20)
+        # Some registries answer "no such domain" as an ordinary reply, which parses to an empty record.
+        if not any(getattr(w, field, None) for field in ("domain_name", "registrar", "creation_date", "name_servers")):
+            return _no_record(domain, "The registry answered with no record for this name")
         def first(val):
             if isinstance(val, list):
                 return str(val[0]) if val else ""
@@ -57,5 +69,12 @@ async def run_whois(domain: str) -> dict:
             "status": [str(s) for s in (w.status or [])] if isinstance(w.status, list) else [str(w.status)] if w.status else [],
             "privacy_protected": privacy,
         }
+    except whois.exceptions.WhoisDomainNotFoundError:
+        return _no_record(domain, "The registry has no match for this name")
+    except whois.exceptions.WhoisError as e:
+        # python-whois raises this when no WHOIS server exists for the ending or the server said nothing.
+        if "no output" in str(e).lower():
+            return _no_record(domain, "No WHOIS server answered for this ending")
+        return {"domain": domain, "found": False, **error_fields(e)}
     except Exception as e:
         return {"domain": domain, "found": False, **error_fields(e)}
