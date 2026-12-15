@@ -38,10 +38,11 @@ def test_every_spelling_is_a_handle_the_server_takes_and_there_are_at_most_six(c
 
 
 def test_one_case_of_checks_fits_inside_the_probe_rate_limit():
-    """Six light checks start on their own. The route allows more than that a minute, so one
-    case never runs into the limit, and a second one soon after is refused, not queued."""
+    """Six light checks start on their own. The route allows three such cases a minute: at one
+    and a half, a second case soon after the first lost two of its six checks (seen on
+    production). A fourth is refused, not queued."""
     limit, window = rl.RATE_LIMITS["/api/recon/handle-probe"]
-    assert limit >= MAX_SPELLINGS and window == 60
+    assert 3 * MAX_SPELLINGS <= limit < 4 * MAX_SPELLINGS and window == 60
 
 
 def test_the_probe_route_takes_every_spelling_and_runs_nothing_else(monkeypatch):

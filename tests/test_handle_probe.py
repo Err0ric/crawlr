@@ -261,7 +261,7 @@ def test_endpoint_validates_and_is_rate_limited(monkeypatch):
         assert c.post("/api/recon/handle-probe", json={}).status_code == 422
         r = c.post("/api/recon/handle-probe", json={"username": "@samexample"})
     assert r.status_code == 200 and r.json()["username"] == "samexample" and r.json()["sources"]["Discord"] == "taken"
-    assert match_limit("/api/recon/handle-probe") == ("/api/recon/handle-probe", 10, 60)
+    assert match_limit("/api/recon/handle-probe") == ("/api/recon/handle-probe", 20, 60)
 
 
 def test_nothing_about_the_handle_is_logged(monkeypatch, caplog):

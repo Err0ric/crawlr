@@ -367,3 +367,17 @@ Known limits of PR 11:
 - The lower-case second run covers a handful of sites and is not judged this way.
 - Not measured on production.
 
+## PR 12: production smoke test, and the handle-check limit
+
+Production (crawlr.lol, the build up to PR 10) was run through eleven cases on 2026-12-15, with the owner's handle and domain and reserved names only: a one-word handle, a handle with a space, an invented name, a profile address, a URL with a path, an IDN, IPv6, an email, an unlisted TLD, a name that does not exist and a private address. Every case behaved as it does locally.
+
+Differences from local:
+
+- **Maigret does not starve on production.** Three runs started one after the other found 18, 19 and 18 accounts with 16 to 18% of sites not reached. The starvation recorded under PR 9 belongs to the test machine's network.
+- **OpenAlex was rate limited** on the name search. The page said so.
+
+Found there, true everywhere:
+
+- **A second case of spellings inside a minute lost two of its six checks.** The probe route allowed 10 a minute and each such case sends six. It now allows 20, so three cases in a row finish and a fourth is refused. (This replaces the "10 a minute" limit noted under PR 3.)
+- **The case's head line** said "6 spellings checked" when two had been refused. It now adds "2 could not be checked".
+
