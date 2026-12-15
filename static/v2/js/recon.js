@@ -1,5 +1,5 @@
 // Recon mode: infrastructure for a domain, IP or ASN.
-import { howTag, $, $$, h, raw, esc, link, store, toast, post, postAi, getKey, aiAvailable, aiCost, freeLeft, userAiKey, providerName, detect, readTarget, readAs, choices, choiceHtml, reconType, TYPE_LABEL, RECON_TYPES, fmtNum, plural, sourceOutcome, sourceHasResults, sourceTally, partialGaps, tallyText, roving, download, slug } from "./core.js";
+import { howTag, $, $$, h, raw, esc, link, store, toast, post, postAi, getKey, aiAvailable, aiCost, freeLeft, userAiKey, providerName, detect, readTarget, readAs, choices, choiceHtml, ipProblem, reconType, TYPE_LABEL, RECON_TYPES, fmtNum, plural, sourceOutcome, sourceHasResults, sourceTally, partialGaps, tallyText, roving, download, slug } from "./core.js";
 import { normalizeAi, markdown, summaryBlock, aiStartHtml, copyPrompt, parseReply } from "./ai.js";
 import { reconBrief, resolvedHosts, mailState, nullRecords, noMailOpen } from "./brief.js";
 import { reconTimeline } from "./timeline.js";
@@ -531,6 +531,10 @@ export async function run(raw0, opts = {}) {
   // typed with its scheme says the same about its host.
   const type = reconType(target, opts.type || read.known);
   if (!RECON_TYPES.includes(type)) { toast(`${TYPE_LABEL[type] || "That"} targets run in Investigate.`); return; }
+  // A private or reserved address: refused here, once, with one sentence, and nothing is sent.
+  // The line under the box keeps the sentence after the toast has gone.
+  const closed = ipProblem(target);
+  if (closed) { $("#rTargetInput").value = target; $("#rTargetInput").dispatchEvent(new Event("input")); toast(`Not searched. ${closed}`, 7000); return; }
   const last = store.get(HISTORY_KEY, []).find((e) => e.type === "RECON" && e.v2 && e.target.toLowerCase() === target.toLowerCase());
   const prev = last ? { keys: buildFindings(last.results || {}, last.target, type).items.map((i) => i.key), ts: last.timestamp } : null;
   // opts.trail: how this case was reached, when it was opened from a lead of an Investigate case
@@ -738,7 +742,7 @@ export function exportCase() {
 }
 
 // ---- rail wiring -----------------------------------------------------------------------------------------
-$("#rTargetInput").addEventListener("input", () => { const ch = choices($("#rTargetInput").value); const t = ch?.kind === "tld" ? "domain" : detect($("#rTargetInput").value); renderSources(RECON_TYPES.includes(t) ? t : ""); const note = readAs($("#rTargetInput").value); $("#rTargetDetected").innerHTML = $("#rTargetInput").value.trim() ? h`<span>Detected</span> <span class="pill ${RECON_TYPES.includes(t) ? "violet" : ""}">${TYPE_LABEL[t] || ""}</span>${RECON_TYPES.includes(t) ? "" : raw(' <span>runs in <a href="#investigate" data-goto="investigate">Investigate</a></span>')}${note ? raw(h` <span class="read-as">${note}</span>`) : ""}${raw(choiceHtml(ch, ch?.kind === "www" ? "" : "recon"))}` : ""; });
+$("#rTargetInput").addEventListener("input", () => { const ch = choices($("#rTargetInput").value); const t = ch?.kind === "tld" ? "domain" : detect($("#rTargetInput").value); renderSources(RECON_TYPES.includes(t) ? t : ""); const note = readAs($("#rTargetInput").value); $("#rTargetDetected").innerHTML = $("#rTargetInput").value.trim() ? h`<span>Detected</span> <span class="pill ${RECON_TYPES.includes(t) ? "violet" : ""}">${TYPE_LABEL[t] || ""}</span>${RECON_TYPES.includes(t) ? "" : raw(' <span>runs in <a href="#investigate" data-goto="investigate">Investigate</a></span>')}${note ? raw(h` <span class="read-as">${note}</span>`) : ""}${ipProblem($("#rTargetInput").value) ? raw(h` <span class="read-as" id="rNotPublic">${ipProblem($("#rTargetInput").value)}</span>`) : ""}${raw(choiceHtml(ch, ch?.kind === "www" ? "" : "recon"))}` : ""; });
 $("#rTargetInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !state.running) $("#rRunBtn").click(); });
 $("#rRunBtn").addEventListener("click", () => { if (state.running) { cancel(); return; } document.dispatchEvent(new CustomEvent("crawlr:close-rail")); run($("#rTargetInput").value, { startedBy: "run" }); });
 $("#rClearBtn").addEventListener("click", clearCase);

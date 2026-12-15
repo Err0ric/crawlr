@@ -106,13 +106,13 @@ def test_darkwire_neighbors_on_the_vercel_edge_are_not_its_services(monkeypatch)
 
 
 def test_dedicated_host_has_no_shared_note(monkeypatch):
-    out = run_idb(monkeypatch, "example.org", "192.0.2.10", 200, {"ip": "192.0.2.10", "ports": [22], "hostnames": ["example.org", "mail.example.org", "old.example.net"]})
+    out = run_idb(monkeypatch, "example.org", "8.8.4.4", 200, {"ip": "8.8.4.4", "ports": [22], "hostnames": ["example.org", "mail.example.org", "old.example.net"]})
     assert out["shared_host"] is None and out["ports_note"] == ""
     assert out["neighbors"] == ["old.example.net"]
 
 
 def test_cname_to_a_platform_marks_the_host_shared(monkeypatch):
-    out = run_idb(monkeypatch, "www.example.org", "192.0.2.10", 200, {"ip": "192.0.2.10", "ports": [443], "hostnames": []}, cname="d111111abcdef8.cloudfront.net")
+    out = run_idb(monkeypatch, "www.example.org", "8.8.4.4", 200, {"ip": "8.8.4.4", "ports": [443], "hostnames": []}, cname="d111111abcdef8.cloudfront.net")
     assert out["shared_host"] == {"provider": "CloudFront", "basis": "cname"} and out["neighbors"] == []
 
 

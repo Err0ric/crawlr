@@ -616,9 +616,53 @@ export function choiceHtml(ch, skip = "") {
   const opts = ch.options.filter((o) => o.to !== skip);
   return opts.length ? h`<span class="choice"><span class="choice-q">${ch.question}</span> ${raw(opts.map((o) => h`<button type="button" class="btn btn-sm" data-search-as="${o.to}" data-value="${o.value}" data-search-type="${o.type}">${o.label}</button>`).join(" "))}</span>` : "";
 }
+// ---- an address that is not on the public internet ---------------------------------------------
+// What kind of address a private or reserved one is, or "" for a public one. The server refuses
+// these in one place (core/validate.py ip_scope, which holds the same table), so the page says so
+// before a run starts and sends nothing. tests/fixtures/ip_scope.json is asserted by both suites.
+const SCOPES = [
+  ["a private network address", ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]],
+  ["a loopback address", ["127.0.0.0/8", "::1/128"]],
+  ["a link-local address", ["169.254.0.0/16", "fe80::/10"]],
+  ["a carrier NAT address", ["100.64.0.0/10"]],
+  ["a documentation address", ["192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32"]],
+  ["a multicast address", ["224.0.0.0/4", "ff00::/8"]],
+  ["a reserved address", ["0.0.0.0/8", "192.0.0.0/29", "198.18.0.0/15", "240.0.0.0/4", "::/128", "64:ff9b:1::/48", "100::/64", "2001::/23"]],
+];
+// An address as { bits, n }: 32 or 128, and its value. null when the text is not an address.
+function ipNumber(text) {
+  const t = String(text ?? "");
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(t)) { const p = t.split(".").map(Number); return p.every((x) => x <= 255) ? { bits: 32, n: p.reduce((a, x) => a * 256n + BigInt(x), 0n) } : null; }
+  const v6 = ipv6(t);
+  if (!v6) return null;
+  const [head, tail] = v6.split("::"), a = head ? head.split(":") : [], b = tail ? tail.split(":") : [];
+  const groups = v6.includes("::") ? [...a, ...Array(8 - a.length - b.length).fill("0"), ...b] : a;
+  return groups.length === 8 ? { bits: 128, n: groups.reduce((acc, g) => acc * 65536n + BigInt(parseInt(g, 16)), 0n) } : null;
+}
+const inNet = (ip, net) => { const [base, len] = net.split("/"), b = ipNumber(base); return !!b && b.bits === ip.bits && (ip.n >> BigInt(ip.bits - Number(len))) === (b.n >> BigInt(ip.bits - Number(len))); };
+export function ipScope(text) {
+  let ip = ipNumber(text);
+  if (!ip) return "";
+  if (ip.bits === 128) {
+    // An IPv4 address carried inside an IPv6 one is judged, and named, as the IPv4 address:
+    // mapped (::ffff:a.b.c.d), 6to4 (2002:AABB:CCDD::) and Teredo (the client, stored inverted).
+    const low = ip.n & 0xffffffffn;
+    if (ip.n >> 32n === 0xffffn) ip = { bits: 32, n: low };
+    else if (ip.n >> 112n === 0x2002n) ip = { bits: 32, n: (ip.n >> 80n) & 0xffffffffn };
+    else if (ip.n >> 96n === 0x20010000n) ip = { bits: 32, n: low ^ 0xffffffffn };
+  }
+  for (const [label, nets] of SCOPES) if (nets.some((net) => inNet(ip, net))) return label;
+  return "";
+}
+export const notPublic = (scope) => `This is ${scope}. CrawlR only looks up public addresses, so nothing was asked.`;
+// The sentence for a target that is such an address, or "".
+export function ipProblem(input) { const r = readTarget(input); const scope = r.type === "ip" ? ipScope(r.text) : ""; return scope ? notPublic(scope) : ""; }
+
 // Text made of numbers and dots that is not an IP address is searched as a username. Say so.
 export function numberHint(input) {
   const raw = String(input ?? "").trim();
+  const closed = ipProblem(raw);
+  if (closed) return closed.replace(", so nothing was asked.", ", so it will not be searched.");
   // Text shaped like an address that no email source takes: the same reason the case will give.
   const why = raw.replace(/^@+/, "").includes("@") && readTarget(raw).type === "username" ? emailProblem(raw) : "";
   if (why) return `Not a usable email address. ${why}`;

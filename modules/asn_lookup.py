@@ -1,6 +1,7 @@
 import httpx
 import re
 from core.errors import error_fields
+from core.netguard import is_public_ip
 from modules.resolver import resolve_domain
 
 HEADERS = {
@@ -15,6 +16,9 @@ async def run_asn(domain: str) -> dict:
         ip = await resolve_domain(domain)
     except Exception as e:
         return {"domain": domain, "found": False, **error_fields(e)}
+    if not is_public_ip(ip):
+        # A name that points at a private address: no outside source is asked about it.
+        return {"domain": domain, "found": False, **error_fields(code="blocked_target", detail="The name resolves to a non-public address")}
 
     async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as client:
         # Step 1: Get ASN for this IP via RIPE stat
@@ -77,8 +81,7 @@ async def run_asn(domain: str) -> dict:
                 text = resp.text
                 asn_match = re.search(r'(AS\d+)', text)
                 asn = asn_match.group(1) if asn_match else ""
-                org_match = re.search(r'<title>([^<]+)</title>', text)
-                org = org_match.group(1).strip() if org_match else ""
+                # The page title is "<address> - bgp.he.net", never an owner: org stays empty here.
                 if not prefixes:
                     found_prefixes = re.findall(r'(\d+\.\d+\.\d+\.\d+/\d+)', text)
                     prefixes = list(dict.fromkeys(found_prefixes))[:20]

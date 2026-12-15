@@ -15,7 +15,7 @@ Every search entry point, run against one input matrix, with the root cause of e
 | R2 names never try handles | **fixed** | PR 3 |
 | R4 TLD list as a gate | **fixed** | PR 4 |
 | R9 "does not exist" is not a state | **fixed** | PR 5 |
-| R7 private and reserved addresses | open | PR 6 |
+| R7 private and reserved addresses | **fixed** | PR 6 |
 | R12 to R15 outside sources | open | PR 7 |
 | R11 dork quoting | open | PR 8 |
 | R16 letter case changes Sherlock's answer on a few sites | **fixed** for the lower-case-only site found so far (Docker Hub) | Sherlock case PR |
@@ -161,7 +161,7 @@ Status: **works**, **partial** (runs, but some of it is wrong or missing), **bro
 |---|---|---|---|---|
 | Public IPv4 (the address of crawlr.lol) | ip | 200 | ASN, InternetDB, redirects and tech answered. TLS and headers: "The TLS handshake failed", correct for a shared edge address | works |
 | `2001:db8::1`, `::1`, `[2001:db8::1]` | **username**, nothing runs | `host` accepts all three. `redirects` answers 400 for the bare form and works with brackets. `[2001:db8::1]:443` is a 400 | The page cannot start an IPv6 case at all | **fixed in PR 1** (was broken, R6). A zone such as `%eth0` is refused |
-| `10.0.0.1`, `192.168.1.1`, `127.0.0.1`, `192.0.2.1` | ip | TLS, headers, redirects: "CrawlR only connects to public internet hosts" (good). ASN: `found`, with an AS number and the org "10.0.0.1 - bgp.he.net", which is a page title. InternetDB: answered with ports for `10.0.0.1` | Half the cards refuse, the other half show data that is not about the visitor's network | **broken** (R7) |
+| `10.0.0.1`, `192.168.1.1`, `127.0.0.1`, `192.0.2.1` | ip | TLS, headers, redirects: "CrawlR only connects to public internet hosts" (good). ASN: `found`, with an AS number and the org "10.0.0.1 - bgp.he.net", which is a page title. InternetDB: answered with ports for `10.0.0.1` | Half the cards refused, the other half showed data that is not about the visitor's network | **fixed in PR 6**: refused once, before a run starts, with one sentence naming the kind of address ("This is a private network address. CrawlR only looks up public addresses, so nothing was asked."). The server answers 400 with the same sentence on every route that takes an address |
 | `999.1.1.1`, `1.2.3` | **username** | 400 from the IP routes; the username routes take it | Correction to the first audit: these are made of handle characters, so they are searched as a username, not dropped. **PR 4** says so under the box ("Not an IP address ... It will be searched as a username"). Before that the page did not say that the text was not a valid IP address (PR 4, with the "Domain or username?" prompt) | open (R4) |
 | `192.0.2.1:8080` | **username** | accepted, port dropped | Nothing runs | **fixed in PR 1** (was broken, R3) |
 | `192.0.2.1/24` | **phone** on the landing box, ip in the Recon box | accepted, prefix dropped silently | A CIDR is read as a phone number | **fixed in PR 1**: read as the address, and the line under the box says so. A prefix is not a target of its own |
@@ -236,7 +236,7 @@ One PR per root cause, in this order. Each one updates the tables above.
 | 3, **done** | R2 | **Names also try handles.** A name case runs the directory search as now, then checks the variants the server already builds (joined, dot, underscore, hyphen, initial plus family name, capped at 6) through the existing light probe (`handle-probe`: GitHub, the platform check, Bluesky), one at a time with a pause, and shows which variant matched. Sherlock and Maigret stay a click on a matched variant, never automatic. Two words with a digit (`Err 0ric`) get the same treatment as a handle with a space. Adult and dating sites are never part of it. To decide: whether this runs automatically or behind one "Try these handles" button | Unit tests for the variant generator over the matrix, route tests on recorded answers |
 | 4, **done** | R4 | **Dotted names.** Keep the TLD list as a hint, not a gate: a dotted name whose last label is not on the list gets a choice under the box ("Domain or username?") instead of a silent username run. A `www.` host offers its parent domain | `detect.test.mjs` cases |
 | 5, **done** | R9 | **A domain that does not exist says so.** `run_dns` returns a state per record type (`found`, `none`, `nxdomain`, `failed`). When the name is NXDOMAIN from two resolvers, Recon shows one notice, "This domain does not resolve", and the checks that would only grade an absent domain are skipped with that reason. WHOIS maps "no output" and "no match" to "not registered or not published", not an unknown error | Recorded resolver answers |
-| 6 | R7 | **Private and reserved addresses** are refused once, in the normalizer's answer, with one sentence ("This is a private address; CrawlR only looks up public ones"), before any third party is asked. The ASN module stops reading an org name out of a page title | Unit tests per range, v4 and v6 |
+| 6, **done** | R7 | **Private and reserved addresses** are refused once, in the normalizer's answer, with one sentence ("This is a private address; CrawlR only looks up public ones"), before any third party is asked. The ASN module stops reading an org name out of a page title | Unit tests per range, v4 and v6 |
 | 7 | R12, R13, R14, R15 | **Outside sources.** Check the OTX and Anubis endpoints against their documentation and fix or retire them (retiring a source needs your OK). Await the harvester's cancelled tasks. Show a crt.sh failure on the Subdomains and Certificate history cards. Trace the 10 second WHOIS. One retry with backoff on a connection or DNS error for the single-request sources (XposedOrNot, Gravatar, InternetDB, RIPE). A cached failure says it is one and offers "Try again". Look at whether the username tools need their own resolver budget | Recorded responses, no live calls |
 | 8 | R11 | Quote a multi-word handle in the dork builder | `tools` unit test |
 
@@ -285,3 +285,12 @@ Known limits of PR 5:
 - Lookalike domains still runs for a name that does not exist. It answers about other names, so it was left alone.
 - A record type that timed out is listed on the DNS card as "No answer for". Email security and DNS hardening keep their own lookups, which were already strict about failed answers.
 - Clicked through in a local browser on `does-not-exist.example`. `example.com` was run through the four modules from a script, not through the page.
+
+Known limits of PR 6:
+
+- The refusal on the page is a toast and the line under the Recon box. No case is opened for a refused address, so nothing is saved to History.
+- On the landing box the line still reads "Runs in Recon" before the sentence that says it will not be searched.
+- The kind of address ("private network", "loopback", "link-local", "carrier NAT", "documentation", "multicast", "reserved") comes from a table kept twice, in `core/validate.py` and `core.js`, with `tests/fixtures/ip_scope.json` asserted by both. Whether an address is refused at all is decided by the outbound guard's rule, not by the table.
+- A domain that resolves to a private address is still accepted as a target. The sources that connect refuse it as before, and Network owner and Exposure now refuse it too instead of asking an outside site about the private address.
+- The bgp.he.net fallback still reads the AS number from the page with a loose pattern. It no longer takes an owner name from the page title, so a fallback answer has an AS number and no owner. The fallback was not exercised live: RIPE stat answered for the public address tried.
+- Clicked through in a local browser: `10.0.0.1` from the landing box, an IPv6 link-local URL in the Recon box (no request was sent for either), and a full run on `1.1.1.1`.
