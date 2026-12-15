@@ -398,6 +398,33 @@ export function bindLedger(el, storageKey) {
 
 // ---- failed sources ---------------------------------------------------------------
 // Shown above the findings so a failure is never mistaken for an empty result.
+// ---- a domain that does not exist --------------------------------------------------------------
+// The server says so only when two public resolvers each answer NXDOMAIN (resolves: false on the
+// DNS answer, or on a check that was skipped for that reason). That is an answer, not a failure,
+// and it explains the rest of the case: the checks with nothing to grade were skipped, and the
+// sources that connect to the name could not look it up. Those are named in this one notice in
+// place of the failed list. A source that failed for any other reason stays in `failed`.
+// rows: sourceTally(...).rows. Returns null when no source said the name does not exist.
+export function absentDomain(collected, rows) {
+  const c = collected && typeof collected === "object" ? collected : {};
+  if (!Object.values(c).some((d) => d && typeof d === "object" && d.resolves === false)) return null;
+  const list = rows || [];
+  return {
+    skipped: list.filter((r) => c[r.key]?.skip_reason === "nxdomain"),
+    lookups: list.filter((r) => r.state === "failed" && r.code === "dns"),
+    failed: list.filter((r) => r.state === "failed" && r.code !== "dns"),
+  };
+}
+export function absentNotice(target, a) {
+  if (!a) return "";
+  const names = (rs) => rs.map((r) => r.name).join(", ");
+  return h`<div class="notice" role="note" id="rAbsent">
+    <strong>${target} does not resolve.</strong>
+    <span>Two public resolvers say this name does not exist. It may be misspelled, never registered, or expired. That is an answer about the name, not a failed lookup.</span>
+    ${a.skipped.length || a.lookups.length ? raw(h`<ul>${a.skipped.length ? raw(h`<li><b>Skipped, with nothing to grade:</b> ${names(a.skipped)}</li>`) : ""}${a.lookups.length ? raw(h`<li><b>Could not look the name up, as expected:</b> ${names(a.lookups)}</li>`) : ""}</ul>`) : ""}
+  </div>`;
+}
+
 export function failedNotice(failed) {
   if (!failed.length) return "";
   return h`<div class="notice err" role="note">

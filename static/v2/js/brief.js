@@ -198,8 +198,11 @@ export function reconBrief({ collected: c, items, failed, type, target, today })
     const a = c.asn_detail;
     if (a?.found) add("info", `${a.asn}${a.org || a.name ? ` is ${a.org || a.name}` : ""}${a.country ? ` (${a.country})` : ""}, announcing ${a.total_prefixes ?? "?"} prefixes with ${a.total_peers ?? "?"} peers.`);
   } else {
+    // A name that does not exist has nothing to grade, so "no flags" would be praise for nothing.
+    const absent = Object.values(c || {}).some((d) => d && typeof d === "object" && d.resolves === false);
+    if (absent) add("info", "This name does not resolve: two public resolvers say it does not exist. There is no site, mail setup or certificate to grade.");
     if (flags.length) add("flag", `${plural(flags.length, "flag")}: ${list(flags.map((f) => f.what), 3)}.`);
-    else if (!failed.length) add("ok", "No flags: nothing risky or misconfigured showed up in the checks that ran.");
+    else if (!failed.length && !absent) add("ok", "No flags: nothing risky or misconfigured showed up in the checks that ran.");
 
     if (c.dns?.cloudflare_proxied) add("info", "Behind Cloudflare. Open ports, the TLS certificate and HTTP headers describe Cloudflare's edge, not the origin server.", dnsEvidence(domain, "A"));
     // A wildcard record changes how every subdomain below is read, so it is said early and once.

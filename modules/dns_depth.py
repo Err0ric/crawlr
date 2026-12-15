@@ -10,6 +10,7 @@ import secrets
 import dns.resolver
 import dns.reversename
 
+from modules import dns_lookup
 from core.dnspool import dns_thread
 from core.validate import registrable_domain
 
@@ -56,6 +57,9 @@ async def run_dns_depth(domain: str) -> dict:
         th(_query, apex, "DNSKEY"), th(_query, apex, "DS"),
         th(_query, probe, "A"), th(_query, domain, "A"), th(_query, domain, "AAAA"), th(_query, apex, "NS"),
     )
+    if not (a or aaaa or ns or caa or dnskey) and await th(dns_lookup.name_state, domain) == "nxdomain":
+        # A domain that does not exist has no hardening to grade.
+        return dns_lookup.absent(domain)
     ips = (a + aaaa)[:8]
     ptrs = await asyncio.gather(*(th(_ptr, ip) for ip in ips))
     caa_records = caa or caa_apex
