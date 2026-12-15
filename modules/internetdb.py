@@ -20,6 +20,7 @@ from core.errors import error_fields
 from core.netguard import is_public_ip
 from core.validate import is_ip
 from modules.resolver import resolve_domain
+from core.retry import get_retry
 
 INTERNETDB_URL = "https://internetdb.shodan.io/{ip}"
 
@@ -51,7 +52,7 @@ async def run_internetdb(target: str, timeout: int = 15) -> dict:
 
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            resp = await client.get(INTERNETDB_URL.format(ip=ip))
+            resp = await get_retry(client, INTERNETDB_URL.format(ip=ip))
     except httpx.HTTPError as e:
         return {"target": target, "ip": ip, "found": False, **error_fields(e)}
 

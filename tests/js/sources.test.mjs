@@ -1,0 +1,41 @@
+// Outside sources that fail or were removed: the Domain harvest card says which source did not
+// answer and why, names a source that was taken off the list, and the Subdomains and Certificate
+// history cards say when crt.sh could not be read. Run: node tests/js/sources.test.mjs
+import fs from "node:fs";
+globalThis.document = { querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }), documentElement: { dataset: {}, style: {} }, body: { appendChild() {} } };
+globalThis.window = globalThis; globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+globalThis.location = { hash: "", origin: "http://localhost" }; globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+const { harvestCard } = await import("../../static/v2/js/renderers.js");
+
+let wrong = 0;
+const fail = (...a) => { wrong++; console.log("FAIL", ...a); };
+// The shape tests/test_harvester.py asserts.
+const answer = {
+  domain: "example.com", hosts: ["www.example.com"], host_sources: { "www.example.com": ["Anubis"] }, emails: [], total_hosts: 1, total_emails: 0, total: 1,
+  sources: {
+    Anubis: { hosts: 1, emails: 0, ms: 300 },
+    "crt.sh": { error: "The source took too long to answer.", error_code: "timeout", error_detail: "ReadTimeout", ms: 25000 },
+    HackerTarget: { error: "Rate limited by the source. Try again in a few minutes.", error_code: "rate_limited", error_detail: "HTTPStatusError: HTTP 429", ms: 200 },
+  },
+  removed_sources: { "AlienVault OTX": "Removed in December 2026: its passive DNS lookup now needs an account key." },
+};
+const html = harvestCard(answer);
+for (const part of ["2 of 3 sources did not answer", "<b>crt.sh</b> The source took too long to answer.", "<b>HackerTarget</b> Rate limited by the source.", "data-harvest-removed", "<b>AlienVault OTX</b> Removed in December 2026: its passive DNS lookup now needs an account key.", "Anubis 1", "crt.sh ✕"]) if (!html.includes(part)) fail("the harvest card does not say:", part);
+if (/timed out/.test(html)) fail("a failure is still called 'timed out' whatever it was");
+// Every source answered and nothing was removed: no extra lines.
+const clean = harvestCard({ ...answer, sources: { Anubis: { hosts: 1 } }, removed_sources: {} });
+if (/did not answer|data-harvest-removed/.test(clean)) fail("a clean answer shows a failure or removal line");
+// An older saved case has neither field, and outside text is escaped.
+if (/data-harvest-removed|did not answer/.test(harvestCard({ hosts: [], emails: [] }))) fail("an old case");
+const odd = harvestCard({ hosts: [], emails: [], sources: { "<img src=x>": { error: "<script>1</script>" }, junk: "text" }, removed_sources: { "<b>x</b>": "<i>why</i>", n: 5 } });
+if (/<img|<script|<i>why|<b>x<\/b>/.test(odd)) fail("the harvest card does not escape outside text");
+
+// The Recon cards for a crt.sh failure.
+const rec = fs.readFileSync(new URL("../../static/v2/js/recon.js", import.meta.url), "utf8");
+for (const [what, re] of [
+  ["Certificate history says the logs could not be read", /if \(!s\) return d\.ct_failed === true \? card\("Certificate history", tag\("failed", "bad"\)/],
+  ["Subdomains says its list may be short", /d\.ct_failed === true \? h`<p class="card-lead" data-ct-failed>Certificate logs \(crt\.sh\) could not be read\./],
+]) if (!re.test(rec)) fail(what);
+
+console.log(wrong ? `${wrong} failed` : "outside sources: the harvest card and the crt.sh failure lines pass");
+if (wrong) process.exit(1);

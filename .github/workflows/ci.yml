@@ -36,6 +36,7 @@ jobs:
           node tests/js/adult.test.mjs
           node tests/js/variants.test.mjs
           node tests/js/absent.test.mjs
+          node tests/js/sources.test.mjs
           node tests/js/minorscan.test.mjs
           node tests/js/modes.test.mjs
           node tests/js/names.test.mjs

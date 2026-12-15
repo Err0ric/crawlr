@@ -7,6 +7,12 @@ import whois.exceptions
 from core.errors import error_fields
 
 RETRY_PAUSE = 1.5
+# Seconds for each WHOIS server in the chain. The registry answers in well under a second; the
+# registrar it refers to is the slow hop, and some never answer (the library's default of 10 s
+# made every lookup of such a domain take 10 s). When that hop gives up, the registry's record
+# is still returned.
+HOP_TIMEOUT = 4
+
 
 PRIVACY_KEYWORDS = [
     "privacy", "redacted", "whoisguard", "withheld", "protected",
@@ -40,11 +46,11 @@ async def run_whois(domain: str) -> dict:
     try:
         # python-whois opens a blocking socket; keep it off the event loop.
         try:
-            w = await asyncio.wait_for(asyncio.to_thread(whois.whois, domain), timeout=20)
+            w = await asyncio.wait_for(asyncio.to_thread(whois.whois, domain, timeout=HOP_TIMEOUT), timeout=20)
         except (socket.gaierror, ConnectionError, OSError):
             # A resolver or network blip, common right after a heavy scan. Try once more.
             await asyncio.sleep(RETRY_PAUSE)
-            w = await asyncio.wait_for(asyncio.to_thread(whois.whois, domain), timeout=20)
+            w = await asyncio.wait_for(asyncio.to_thread(whois.whois, domain, timeout=HOP_TIMEOUT), timeout=20)
         # Some registries answer "no such domain" as an ordinary reply, which parses to an empty record.
         if not any(getattr(w, field, None) for field in ("domain_name", "registrar", "creation_date", "name_servers")):
             return _no_record(domain, "The registry answered with no record for this name")

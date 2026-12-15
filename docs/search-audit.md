@@ -16,7 +16,8 @@ Every search entry point, run against one input matrix, with the root cause of e
 | R4 TLD list as a gate | **fixed** | PR 4 |
 | R9 "does not exist" is not a state | **fixed** | PR 5 |
 | R7 private and reserved addresses | **fixed** | PR 6 |
-| R12 to R15 outside sources | open | PR 7 |
+| R12 and R13 outside sources, WHOIS delay | **fixed** | PR 7 |
+| R14 cached failure not labelled, R15 resolver budget | open | follow-up to PR 7 |
 | R11 dork quoting | open | PR 8 |
 | R16 letter case changes Sherlock's answer on a few sites | **fixed** for the lower-case-only site found so far (Docker Hub) | Sherlock case PR |
 
@@ -211,9 +212,9 @@ Status: **works**, **partial** (runs, but some of it is wrong or missing), **bro
 | GitHub, profile sources, name directories | ok | ok | |
 | Platform check | Instagram read, Facebook unknown | Instagram and Facebook "blocked" (login wall) | Expected from a datacenter address, and labelled as blocked |
 | XposedOrNot, Gravatar, keys.openpgp.org | ok | ok | Failed locally only during R15 |
-| crt.sh | failed about half the time | timed out | R12 |
+| crt.sh | failed about half the time | timed out | R12. Still unreliable: it is a free service. **PR 7** shows the failure on the Subdomains, Certificate history and Domain harvest cards |
 | CertSpotter, HackerTarget, RapidDNS, urlscan, Wayback | ok | ok | CertSpotter timed out once |
-| AlienVault OTX, Anubis (passive discovery) | timed out every run | timed out every run | R12. Possibly a changed or retired endpoint; to be checked against each source's documentation |
+| AlienVault OTX, Anubis (passive discovery) | timed out every run | timed out every run | R12, **fixed in PR 7**. Neither was timing out. OTX passive DNS now answers 403 "Authentication required" without an account key: removed. Anubis moved to the host its README documents (`anubisdb.com`): the address was updated and it answers |
 | WHOIS | ok, slow | ok, slow | R13 |
 | bgp.he.net, RIPE stat, ARIN RDAP | ok | ok | R7 for private addresses |
 | InternetDB | ok | ok | R7 |
@@ -237,7 +238,7 @@ One PR per root cause, in this order. Each one updates the tables above.
 | 4, **done** | R4 | **Dotted names.** Keep the TLD list as a hint, not a gate: a dotted name whose last label is not on the list gets a choice under the box ("Domain or username?") instead of a silent username run. A `www.` host offers its parent domain | `detect.test.mjs` cases |
 | 5, **done** | R9 | **A domain that does not exist says so.** `run_dns` returns a state per record type (`found`, `none`, `nxdomain`, `failed`). When the name is NXDOMAIN from two resolvers, Recon shows one notice, "This domain does not resolve", and the checks that would only grade an absent domain are skipped with that reason. WHOIS maps "no output" and "no match" to "not registered or not published", not an unknown error | Recorded resolver answers |
 | 6, **done** | R7 | **Private and reserved addresses** are refused once, in the normalizer's answer, with one sentence ("This is a private address; CrawlR only looks up public ones"), before any third party is asked. The ASN module stops reading an org name out of a page title | Unit tests per range, v4 and v6 |
-| 7 | R12, R13, R14, R15 | **Outside sources.** Check the OTX and Anubis endpoints against their documentation and fix or retire them (retiring a source needs your OK). Await the harvester's cancelled tasks. Show a crt.sh failure on the Subdomains and Certificate history cards. Trace the 10 second WHOIS. One retry with backoff on a connection or DNS error for the single-request sources (XposedOrNot, Gravatar, InternetDB, RIPE). A cached failure says it is one and offers "Try again". Look at whether the username tools need their own resolver budget | Recorded responses, no live calls |
+| 7, **done** for R12 and R13 | R12, R13, R14, R15 | **Outside sources.** Check the OTX and Anubis endpoints against their documentation and fix or retire them (retiring a source needs your OK). Await the harvester's cancelled tasks. Show a crt.sh failure on the Subdomains and Certificate history cards. Trace the 10 second WHOIS. One retry with backoff on a connection or DNS error for the single-request sources (XposedOrNot, Gravatar, InternetDB, RIPE). A cached failure says it is one and offers "Try again". Look at whether the username tools need their own resolver budget | Recorded responses, no live calls |
 | 8 | R11 | Quote a multi-word handle in the dork builder | `tools` unit test |
 
 Decisions (owner, 2026-12-14):
@@ -294,3 +295,19 @@ Known limits of PR 6:
 - A domain that resolves to a private address is still accepted as a target. The sources that connect refuse it as before, and Network owner and Exposure now refuse it too instead of asking an outside site about the private address.
 - The bgp.he.net fallback still reads the AS number from the page with a loose pattern. It no longer takes an owner name from the page title, so a fallback answer has an AS number and no owner. The fallback was not exercised live: RIPE stat answered for the public address tried.
 - Clicked through in a local browser: `10.0.0.1` from the landing box, an IPv6 link-local URL in the Recon box (no request was sent for either), and a full run on `1.1.1.1`.
+
+What PR 7 found:
+
+- **The "timed out every run" reading was wrong.** `modules/harvester.py` called `error_fields` without importing it. Any source that failed raised a second error inside its own error handler, the task died, and the report filled the gap with "timed out". That is also where "Task exception was never retrieved" came from. With the import in place each failure says what it was.
+- **AlienVault OTX** passive DNS: `403 {"detail": "Authentication required"}` in 0.2 s for `example.com`, with CrawlR's own request. This is a new account-key requirement, not rate limiting (a rate limit is 429, and the hash lookup's OTX call, `indicators/file/.../general`, still answers 200 without a key). The harvester is a keyless list, so OTX was removed from it. The answer carries `removed_sources` and the Domain harvest card says so. **Free replacement:** none is needed for coverage, since HackerTarget and RapidDNS are passive DNS already. OTX itself could come back as a bring-your-own-key source with a free OTX account key; that is a new key setting and Eric's call.
+- **Anubis:** the old host answers 403 from its CDN. The project's README (`jonluca/Anubis-DB`) documents `https://anubisdb.com/anubis/subdomains/:domain`, which answers 200. Same source, new host.
+- **WHOIS at 10.5 s (R13):** the registry answers in under half a second. The library then follows the referral to the registrar's WHOIS server, and for Porkbun domains that server never answers, so the library's 10 s default ran out every time. Each hop now gets 4 s; `crawlr.lol` takes 4.5 s and returns the same record.
+
+Known limits of PR 7:
+
+- **R14 and R15 are not in it.** A cached failed answer from `email-accounts` is still not labelled and has no "Try again", and the username tools still share one resolver budget. Both need their own change.
+- crt.sh still fails often. The cards now say so; nothing makes it answer.
+- The one retry is only for a request that never reached the source (connection refused, connect timeout, name lookup). A slow or rate-limited answer is not retried.
+- A WHOIS record that only the registrar holds (registrant detail on some `.com` domains) is lost when the registrar takes more than 4 s.
+- The spoofed-browser check was not done: a different User-Agent was not tried against OTX or the old Anubis host, since getting round a block is not something CrawlR should do anyway.
+- Run live, local: the harvester on `example.com` and `crawlr.lol`, WHOIS on both, and one Recon run on `crawlr.lol` in the browser in which crt.sh failed and all three cards said so. No "Task exception" line in the server log.

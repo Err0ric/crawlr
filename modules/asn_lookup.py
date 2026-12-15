@@ -3,6 +3,7 @@ import re
 from core.errors import error_fields
 from core.netguard import is_public_ip
 from modules.resolver import resolve_domain
+from core.retry import get_retry
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -25,9 +26,7 @@ async def run_asn(domain: str) -> dict:
         asn = ""
         org = ""
         try:
-            resp = await client.get(
-                f"https://stat.ripe.net/data/network-info/data.json?resource={ip}"
-            )
+            resp = await get_retry(client, f"https://stat.ripe.net/data/network-info/data.json?resource={ip}")
             if resp.status_code == 200:
                 data = resp.json().get("data", {})
                 asns = data.get("asns", [])
