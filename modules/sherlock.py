@@ -165,7 +165,9 @@ def lower_case_sites(username: str, found: set[str]) -> dict:
 
 
 def build_command(username: str, nsfw: bool = False, site_file: str = "") -> list[str]:
-    cmd = ["sherlock", "--csv", "--timeout", "15", "--no-color", "--print-found"]
+    # --print-all writes every site's answer to the CSV, not only the accounts found, so a run
+    # can be told from one that reached nothing (see _tally).
+    cmd = ["sherlock", "--csv", "--timeout", "15", "--no-color", "--print-all"]
     if site_file:
         cmd.extend(["--json", site_file])
     if nsfw:
@@ -203,9 +205,17 @@ async def _run_sherlock_impl(username: str, nsfw: bool = False, adult_only: bool
         # Without the installed site list there is no way to know what would be queried.
         return {"username": username, "results": [], "total": 0, "possible": 0, **mode, **error_fields(code="not_installed")}
     failed = {"username": username, "results": [], "total": 0, "possible": 0, **mode}
-    results, error = await _sweep(username, nsfw, None, timeout)
+    tally: dict = {}
+    results, error = await _sweep(username, nsfw, None, timeout, tally)
     if error:
         return {**failed, **error}
+    sites, missed = tally.get("sites", 0), tally.get("unreached", 0)
+    percent = round(100 * missed / sites, 1) if sites else 0.0
+    reach = {"sites_checked": sites, **({"unreached_percent": percent} if missed else {})} if sites else {}
+    if sites >= UNREACHED_MIN_SITES and percent >= UNREACHED_FAILS:
+        # Most sites were never reached. "0 accounts" from such a run would be a guess, and the
+        # few rows it did find are dropped with it, as for a run that timed out.
+        return {**failed, **reach, **unreached_failure(percent)}
     # One more short run for the sites that only have lower-case names. If it fails, the
     # sweep's answer stands as it is: those sites then say what they said for the typed spelling.
     again = {} if nsfw else lower_case_sites(username, {r["site"].strip().lower() for r in results})
@@ -224,13 +234,29 @@ async def _run_sherlock_impl(username: str, nsfw: bool = False, adult_only: bool
         "total": len(results),
         "possible": possible,
         "results": results,
+        **reach,
         **mode,
     }
 
 
-async def _sweep(username: str, nsfw: bool, sites: dict | None, timeout: int) -> tuple[list[dict], dict | None]:
+# Sherlock's answers that are neither "account" nor "no account": the site could not be reached
+# (Unknown) or put a bot check in the way (WAF). "Illegal" is a handle the site's own rules
+# rule out, which is an answer.
+_NOT_REACHED = frozenset({"Unknown", "WAF"})
+# From this share of sites up, the run says nothing about the handle: it is a failed source.
+UNREACHED_FAILS = 50.0
+# A run over a handful of sites (the lower-case second run) is too small to judge this way.
+UNREACHED_MIN_SITES = 20
+
+
+def unreached_failure(percent: float) -> dict:
+    return error_fields(code="unreachable", message=f"Sherlock could not reach {percent:g}% of its sites. That says nothing about this handle. Try again in a few minutes.")
+
+
+async def _sweep(username: str, nsfw: bool, sites: dict | None, timeout: int, tally: dict | None = None) -> tuple[list[dict], dict | None]:
     """One Sherlock process for one spelling of the handle: (rows, None), or ([], error fields).
-    `sites` narrows the run to part of the site list."""
+    `sites` narrows the run to part of the site list. `tally`, when given, is filled with
+    {"sites": rows in the report, "unreached": how many of them were not reached}."""
     with tempfile.TemporaryDirectory() as tmpdir:
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -257,6 +283,9 @@ async def _sweep(username: str, nsfw: bool, sites: dict | None, timeout: int) ->
             with open(csv_path, newline="") as f:
                 reader = csv.DictReader(f)
                 for row in reader:
+                    if tally is not None:
+                        tally["sites"] = tally.get("sites", 0) + 1
+                        tally["unreached"] = tally.get("unreached", 0) + (row.get("exists") in _NOT_REACHED)
                     if row.get("exists") == "Claimed":
                         site = row.get("name", "")
                         url = row.get("url_user", "")

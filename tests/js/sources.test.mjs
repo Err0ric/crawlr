@@ -68,5 +68,23 @@ for (const [what, re] of [
   if ((inv.match(/fresh: true/g) || []).length !== 1) fail("fresh is sent from more than one place");
 }
 
+// ---- a row found under another spelling than the one typed says so --------------------------
+{
+  await import("./rules.mjs");
+  const L = await import("../../static/v2/js/links.js");
+  const { buildEvidence } = await import("../../static/v2/js/evidence.js");
+  if (L.askedAs("jdoe") !== "jdoe" || L.askedAs("<b>") || L.askedAs("a b") || L.askedAs(7) || L.askedAs("x".repeat(65)) || L.askedAs("")) fail("askedAs lets through something that is not a handle");
+  if (L.askedAsText("jdoe") !== "found as jdoe, not as typed" || L.askedAsText(null) !== "") fail("the spelling line reads wrong");
+  const rows = (asked) => buildEvidence({ sherlock: { username: "JDoe", total: 2, results: [
+    { site: "Docker Hub", url: "https://hub.docker.com/u/jdoe/", confidence: "normal", ...(asked === undefined ? {} : { searched_as: asked }) },
+    { site: "GitHub", url: "https://github.com/JDoe", confidence: "major_platform" }] } }, "JDoe", "username").items;
+  const meta = (items, site) => String(items.find((i) => i.what === site)?.meta ?? "missing");
+  if (!meta(rows("jdoe"), "Docker Hub").includes("found as jdoe, not as typed")) fail("the ledger row does not say which spelling was found", meta(rows("jdoe"), "Docker Hub"));
+  if (/found as/.test(meta(rows("jdoe"), "GitHub")) || /found as/.test(meta(rows(undefined), "Docker Hub"))) fail("a row found as typed claims another spelling");
+  if (/found as|<img/.test(meta(rows("<img src=x>"), "Docker Hub"))) fail("a spelling that is not a handle is shown");
+  const ren = fs.readFileSync(new URL("../../static/v2/js/renderers.js", import.meta.url), "utf8");
+  if (!/askedAsText\(r\.searched_as\) \? h` <span class="muted small" data-asked-as>\$\{askedAsText\(r\.searched_as\)\}<\/span>`/.test(ren)) fail("the account card does not show the spelling, escaped");
+}
+
 console.log(wrong ? `${wrong} failed` : "outside sources: the harvest card and the crt.sh failure lines pass");
 if (wrong) process.exit(1);

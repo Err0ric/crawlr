@@ -355,3 +355,15 @@ Known limits of PR 10:
 - A search engine source that CrawlR asks itself would close the gap. Every one found needs a key or a paid plan, so it is a decision for the owner and was not added.
 - The links were checked for their text only. No search was opened.
 
+## PR 11: Sherlock's unreached sites, and the spelling a row was found under
+
+- **Sherlock had the same blind spot as Maigret.** It was run with `--print-found`, so its report held only the accounts found. A run in which no site could be reached was indistinguishable from "no accounts". It now runs with `--print-all`, and CrawlR counts the sites answered "Unknown" (not reached) or "WAF" (a bot check in the way). From half of the sites up the run is a failed source; below that the answer carries `sites_checked` and `unreached_percent` and the card says what share is unknown.
+- **Measured** on `Err0ric`, two runs started one after the other, twice: 413 sites, 12 or 13 not reached and 20 behind a bot check each time (about 8%), 17 or 18 accounts found. Sherlock did not starve on a second run the way Maigret does on this network. So this is a guard for a case that was not reproduced, not a fix for one that was seen.
+- **`searched_as` is shown.** When Sherlock finds an account only under the lower-case spelling of a handle typed with a capital, the ledger row and the card say "found as jdoe, not as typed". The value is shown only if it reads as a handle.
+
+Known limits of PR 11:
+
+- The few rows a mostly-unreached run did find are dropped with it, as for a run that timed out.
+- The lower-case second run covers a handful of sites and is not judged this way.
+- Not measured on production.
+
