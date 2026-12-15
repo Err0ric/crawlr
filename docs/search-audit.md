@@ -12,7 +12,7 @@ Every search entry point, run against one input matrix, with the root cause of e
 | R8 malformed network input read as a phone number or a handle | **fixed** (`192.0.2.1/24`, `as 13335`); a bare number such as `13335` is still a handle, on purpose | PR 1 |
 | R10 email text not cleaned | **fixed** (brackets, `mailto:`, display name, domain case, IDN domain); the plus-address notice came with PR 2 | PR 1, PR 2 |
 | R1 silent nothing for an unusable handle | **fixed** | PR 2 |
-| R2 names never try handles | open | PR 3 |
+| R2 names never try handles | **fixed** | PR 3 |
 | R4 TLD list as a gate | open | PR 4 |
 | R9 "does not exist" is not a state | open | PR 5 |
 | R7 private and reserved addresses | open | PR 6 |
@@ -108,7 +108,7 @@ Status: **works**, **partial** (runs, but some of it is wrong or missing), **bro
 | `@Err0ric` | username | 200, the `@` is taken off on both sides | Full case | works |
 | `err.0ric`, `err_0ric`, `err-0ric` | username | 200 | Full case (GitHub: not found, as expected) | works |
 | `12345` | username | 200 | Full case. Ten or eleven digits are read as a phone number instead | works |
-| `Err 0ric` (two words, one with a digit) | username | 400 on every username route | No request is sent. One grey run log line, "Username tools skipped", and an empty case | **fixed in PR 2**: "Not searched" with the reason under the box and in the case, and a button "Search Err0ric as one username" |
+| `Err 0ric` (two words, one with a digit) | username | 400 on every username route | No request is sent. One grey run log line, "Username tools skipped", and an empty case | **fixed in PR 2**: "Not searched" with the reason under the box and in the case, and, since PR 3, its six spellings checked on their own (live: 4.5 s, two of the six exist) with a "Full search" button on each row |
 | `érr0ric`, `ёрик`, `李小龙` | username | 400 | Same as above: nothing is asked, one grey line | **fixed in PR 2**: "Not searched" with the reason under the box and in the case. The odd characters are named; a name search is offered when the text is letters only |
 | 65 characters or more | username | 400 | Same as above | **fixed in PR 2**: "Not searched" with the reason under the box and in the case ("at most 64 characters. This has 65.") |
 | 64 letters that are all a to f | hash | n/a | Looked up as a SHA-256 | partial (edge case) |
@@ -118,11 +118,11 @@ Status: **works**, **partial** (runs, but some of it is wrong or missing), **bro
 
 | Input | Detected as | Server | What the page does | Status |
 |---|---|---|---|---|
-| `Eric Henderson` | name | 200, 30 candidates, all five directories `ok`, 8 handles suggested | Candidates and "handles to try". No handle is searched until one is clicked | partial (R2) |
-| `eric  henderson ` | name | 200, same answer | Same | partial (R2) |
-| `John Q Public` (three words) | name | 200, 11 candidates, 11 handles suggested | Same | partial (R2) |
-| Two words that are an alias, not a legal name | name | 200 with no or few candidates | "Nothing found". The obvious joined handle is never tried | **broken** for the user's purpose (R2) |
-| `Err0ric Henderson` | username | 400 | Nothing asked, one grey line | **fixed in PR 2**: "Not searched" with the reason under the box and in the case, with the joined handle offered. Trying the other variants is PR 3 |
+| `Eric Henderson` | name | 200, 30 candidates, all five directories `ok`, 8 handles suggested | Candidates and "handles to try". No handle is searched until one is clicked | **fixed in PR 3**: up to six spellings of the name are checked on their own by the light probe, and each row says whether an account exists. The full search of one is its button |
+| `eric  henderson ` | name | 200, same answer | Same | **fixed in PR 3**, as above |
+| `John Q Public` (three words) | name | 200, 11 candidates, 11 handles suggested | Same | **fixed in PR 3**: the six picks are joined, dot, underscore, hyphen, initial plus family name, and all words joined |
+| Two words that are an alias, not a legal name | name | 200 with no or few candidates | "Nothing found". The obvious joined handle is never tried | **fixed in PR 3**: the joined handle is the first spelling checked, and the row says where it exists |
+| `Err0ric Henderson` | username | 400 | Nothing asked, one grey line | **fixed in PR 2**: "Not searched" with the reason under the box and in the case, with the joined handle offered. **PR 3** replaced that one button: the six spellings are rows of the case, checked on their own |
 | `Henderson, Eric` | multi | n/a | A toast, "One target at a time for now" | **broken** (R3) |
 | `Test User <test@example.com>` | name | 400 | "Not searched" under the box | **fixed in PR 1**: read as the address |
 
@@ -233,7 +233,7 @@ One PR per root cause, in this order. Each one updates the tables above.
 |---|---|---|---|
 | 1, **done** | R3, R5, R6, R8, R10 | **One normalizer**, written twice from one fixture file as the phone cleaner already is: `core/normalize.py` and `normalizeTarget()` in `core.js`, with `tests/fixtures/target_text.json` asserted by both suites. It returns a kind, a cleaned value and, when the text cannot be used, a sentence. It trims, strips `mailto:`, angle brackets, a scheme, credentials, a port, a path, a query, a fragment and a trailing dot, lower-cases hosts and email domains, converts an IDN to its `xn--` form (and keeps the Unicode form for display), reads IPv4 and IPv6 with or without brackets, and reads `AS 13335`. All three boxes call it before `detect()`, and `validate.host`, `email` and `http_url` are built on it | The whole matrix of section 2 as fixture pairs, on both sides |
 | 2, **done** | R1 | **No silent nothing.** When the cleaned text is no usable target, the sentence from the normalizer goes under the box and the case says "Not searched", as name and phone cases already do. When it could be something else, it offers that: "Search `Err0ric` as one handle", "Search this as a name", "Open the domain in Recon" | Route tests for each 400, JS tests for each message |
-| 3 | R2 | **Names also try handles.** A name case runs the directory search as now, then checks the variants the server already builds (joined, dot, underscore, hyphen, initial plus family name, capped at 6) through the existing light probe (`handle-probe`: GitHub, the platform check, Bluesky), one at a time with a pause, and shows which variant matched. Sherlock and Maigret stay a click on a matched variant, never automatic. Two words with a digit (`Err 0ric`) get the same treatment as a handle with a space. Adult and dating sites are never part of it. To decide: whether this runs automatically or behind one "Try these handles" button | Unit tests for the variant generator over the matrix, route tests on recorded answers |
+| 3, **done** | R2 | **Names also try handles.** A name case runs the directory search as now, then checks the variants the server already builds (joined, dot, underscore, hyphen, initial plus family name, capped at 6) through the existing light probe (`handle-probe`: GitHub, the platform check, Bluesky), one at a time with a pause, and shows which variant matched. Sherlock and Maigret stay a click on a matched variant, never automatic. Two words with a digit (`Err 0ric`) get the same treatment as a handle with a space. Adult and dating sites are never part of it. To decide: whether this runs automatically or behind one "Try these handles" button | Unit tests for the variant generator over the matrix, route tests on recorded answers |
 | 4 | R4 | **Dotted names.** Keep the TLD list as a hint, not a gate: a dotted name whose last label is not on the list gets a choice under the box ("Domain or username?") instead of a silent username run. A `www.` host offers its parent domain | `detect.test.mjs` cases |
 | 5 | R9 | **A domain that does not exist says so.** `run_dns` returns a state per record type (`found`, `none`, `nxdomain`, `failed`). When the name is NXDOMAIN from two resolvers, Recon shows one notice, "This domain does not resolve", and the checks that would only grade an absent domain are skipped with that reason. WHOIS maps "no output" and "no match" to "not registered or not published", not an unknown error | Recorded resolver answers |
 | 6 | R7 | **Private and reserved addresses** are refused once, in the normalizer's answer, with one sentence ("This is a private address; CrawlR only looks up public ones"), before any third party is asked. The ASN module stops reading an org name out of a page title | Unit tests per range, v4 and v6 |
@@ -257,6 +257,14 @@ Known limits of PR 1:
 Known limits of PR 2:
 
 - The message is the page's own sentence for each kind of refusal, not the server's one sentence for all of them: the page refuses before any request, by the same rule (`tests/fixtures/handle_text.json` is asserted by both suites).
-- A space-separated text offers the joined handle only. Dot, underscore, hyphen and initial variants are PR 3.
 - An email address the page accepts and the server refuses (two dots in a row) still shows as every source failing with "Enter a valid email address". It is visible, but it is not yet one sentence under the box.
 - Clicked through in a local browser: `Err 0ric`, half an address, a handle with a tag, a non-Latin handle, the offer button, and the tagged-address notice.
+
+Known limits of PR 3:
+
+- The check is the light probe only (GitHub, the platform check, Bluesky). A site that blocks a server is "could not be checked" on the row, never "not found". From a home connection several of the platforms block, so a row often says both.
+- Only whether an account exists is kept. No name, bio or picture from the probe is stored for a spelling: an account that exists is not shown to be this person's.
+- Six probes start with the case. The probe route allows 10 a minute for one visitor, so a second case of spellings inside the same minute shows some rows as "could not be checked: rate limited". Nothing is queued or retried.
+- A name with a suffix or a middle initial is spelled by the server's patterns, which the page's own generator does not reproduce exactly. The page only spells text that is not a name; `tests/fixtures/handle_variants.json` holds the names both sides agree on.
+- There is no switch for the checks in the Sources panel. Switching Name search off also switches them off for a name.
+- Clicked through in a local browser: `Err 0ric` live (six checks, rows, buttons), and a name case with the two requests stubbed to an invented name, so that no real person's name was searched.

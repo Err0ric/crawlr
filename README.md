@@ -134,6 +134,7 @@ node tests/js/identity.test.mjs
 node tests/js/evidence.test.mjs
 node tests/js/links.test.mjs
 node tests/js/adult.test.mjs
+node tests/js/variants.test.mjs
 node tests/js/modes.test.mjs
 node tests/js/names.test.mjs
 node tests/js/design.test.mjs

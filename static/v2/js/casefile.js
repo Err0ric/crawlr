@@ -10,6 +10,7 @@ import { importSimilar } from "./evidence.js";
 import { readBlock } from "./adult.js";
 import { DEEP_READERS } from "./deep.js";
 import { readCasework, CASEWORK_KEYS } from "./casework.js";
+import { caseSpellings, readSpellingChecks } from "./variants.js";
 import { OWNERSHIP_READERS } from "./recondomain.js";
 
 export const CASE_VERSION = 1;
@@ -85,6 +86,9 @@ export function parseCaseFile(text) {
   for (const k of ["nameResult", "nameProfiles", "nameQualifiers"]) delete results[k];
   // A result for another name than the file's target is dropped with them.
   Object.assign(results, scrubNames(Object.fromEntries(["nameResult", "nameProfiles", "nameQualifiers"].filter((k) => Object.hasOwn(j.collected, k)).map((k) => [k, j.collected[k]])), target));
+  // Spellings that were checked as handles: only the ones this case would check itself, only
+  // known sites and states, and nothing of a profile (variants.js).
+  if ("handleChecks" in results) { const hc = readSpellingChecks(results.handleChecks, caseSpellings(kind, target, results.nameResult?.handles)); if (Object.keys(hc).length) results.handleChecks = hc; else delete results.handleChecks; }
   // A thumbnail in the avatar comparison may only be a small PNG or WebP data URI. Anything
   // else in that field is dropped, so a file cannot make the page load or show something else.
   if (results.avatarHash) results.avatarHash = boundAvatarHash(results.avatarHash);

@@ -47,7 +47,7 @@ export const NAME_TIERS = [
 const NAME_TIER_IDS = new Set(NAME_TIERS.map((t) => t.id));
 export const isNameTier = (id) => NAME_TIER_IDS.has(id);
 // "Handles to try" is collapsed when there are people to look at, and open when there are none.
-export const nameTierView = (tiers, items) => { const people = (items || []).some((i) => i.tier === "people"); return tiers.map((t) => (t.id === "handles" ? { ...t, open: !people } : t)); };
+export const nameTierView = (tiers, items) => { const people = (items || []).some((i) => i.tier === "people"); return tiers.map((t) => (t.id === "handles" ? { ...t, open: t.checked === true || !people } : t)); };
 
 // ---- text ----------------------------------------------------------------------------
 // One line of plain text, clipped. Anything that is not a string is dropped.
@@ -407,6 +407,8 @@ export function nameBrief(collected, target) {
   const nc = nameCase(collected, target);
   const rows = [];
   const add = (level, text, ev) => rows.push({ level, text, ...(ev ? { ev } : {}) });
+  // Some of the handles built from the name were checked when the case ran (variants.js).
+  const checked = !!collected && typeof collected.handleChecks === "object" && collected.handleChecks !== null && Object.keys(collected.handleChecks).length > 0;
   if (nc.failed) return rows;   // the failed source line says it
   if (!nc.result) { add("info", "No directory was searched for this case. The links under Search the web open searches for you to run by hand."); return rows; }
   const src = nc.result.sources;
@@ -425,6 +427,7 @@ export function nameBrief(collected, target) {
   } else if (nc.people.length > 1) add("info", "No location, employer or keyword was given. Adding one under the name puts the people it fits first.");
   if (nc.down.length) add("flag", `${list(nc.down.map((d) => `${d} (${whyDown(src[d])})`))} could not be asked, so ${nc.down.length === 1 ? "it is" : "they are"} unknown, not "nobody by this name".`);
   if (nc.people.length) add("info", `Next: ${NEXT_STEP[0].toLowerCase()}${NEXT_STEP.slice(1)} Nothing is followed until you click.`);
+  else if (nc.handles.length && checked) add("info", "Next: look at the handles built from the name. The ones marked as existing are accounts somebody has, not accounts shown to be this person's. A full search of one starts when you click it.");
   else if (nc.handles.length) add("info", "Next: try one of the handles built from the name, or open a search. Nothing has been checked for them, and nothing is followed until you click.");
   return rows;
 }

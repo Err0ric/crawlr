@@ -1,0 +1,175 @@
+{
+ "note": "Spellings of a name, or of text with a space, as handles: at most six, most likely first. names: asserted against the page (spellings in static/v2/js/variants.js) and against the server (handle_patterns in modules/name_search.py, picked in the page's order), so a name typed into either path is spelled the same way. texts: text that is not a name, which only the page spells. Invented names and the owner's own handle only.",
+ "names": [
+  {
+   "in": "Jane Doe",
+   "spellings": [
+    "janedoe",
+    "jane.doe",
+    "jane_doe",
+    "jane-doe",
+    "jdoe",
+    "janed"
+   ]
+  },
+  {
+   "in": "Jane van Doe",
+   "spellings": [
+    "janedoe",
+    "jane.doe",
+    "jane_doe",
+    "jane-doe",
+    "jdoe",
+    "janevandoe"
+   ]
+  },
+  {
+   "in": "Zoë Müller",
+   "spellings": [
+    "zoemuller",
+    "zoe.muller",
+    "zoe_muller",
+    "zoe-muller",
+    "zmuller",
+    "zoem"
+   ]
+  },
+  {
+   "in": "Seán O'Brien",
+   "spellings": [
+    "seanobrien",
+    "sean.obrien",
+    "sean_obrien",
+    "sean-obrien",
+    "sobrien",
+    "seano"
+   ]
+  },
+  {
+   "in": "Jean-Luc Picard",
+   "spellings": [
+    "jeanlucpicard",
+    "jeanluc.picard",
+    "jeanluc_picard",
+    "jeanluc-picard",
+    "jpicard",
+    "jeanlucp"
+   ]
+  },
+  {
+   "in": "Bjørn Strauß",
+   "spellings": [
+    "bjornstrauss",
+    "bjorn.strauss",
+    "bjorn_strauss",
+    "bjorn-strauss",
+    "bstrauss",
+    "bjorns"
+   ]
+  },
+  {
+   "in": "Li Wei",
+   "spellings": [
+    "liwei",
+    "li.wei",
+    "li_wei",
+    "li-wei",
+    "lwei",
+    "liw"
+   ]
+  },
+  {
+   "in": "A B",
+   "spellings": [
+    "ab",
+    "a.b",
+    "a_b",
+    "a-b"
+   ]
+  },
+  {
+   "in": "JANE DOE",
+   "spellings": [
+    "janedoe",
+    "jane.doe",
+    "jane_doe",
+    "jane-doe",
+    "jdoe",
+    "janed"
+   ]
+  }
+ ],
+ "texts": [
+  {
+   "in": "Err 0ric",
+   "spellings": [
+    "err0ric",
+    "err.0ric",
+    "err_0ric",
+    "err-0ric",
+    "e0ric",
+    "err0"
+   ]
+  },
+  {
+   "in": "Err0ric Henderson",
+   "spellings": [
+    "err0richenderson",
+    "err0ric.henderson",
+    "err0ric_henderson",
+    "err0ric-henderson",
+    "ehenderson",
+    "err0rich"
+   ]
+  },
+  {
+   "in": "@Err 0ric",
+   "spellings": [
+    "err0ric",
+    "err.0ric",
+    "err_0ric",
+    "err-0ric",
+    "e0ric",
+    "err0"
+   ]
+  },
+  {
+   "in": "x 1",
+   "spellings": [
+    "x1",
+    "x.1",
+    "x_1",
+    "x-1"
+   ]
+  },
+  {
+   "in": "err0ric",
+   "spellings": []
+  },
+  {
+   "in": "李 小龙",
+   "spellings": []
+  },
+  {
+   "in": "a b c d e",
+   "spellings": [
+    "ae",
+    "a.e",
+    "a_e",
+    "a-e",
+    "abcde"
+   ]
+  },
+  {
+   "in": "Jane  Doe ",
+   "spellings": [
+    "janedoe",
+    "jane.doe",
+    "jane_doe",
+    "jane-doe",
+    "jdoe",
+    "janed"
+   ]
+  }
+ ]
+}
