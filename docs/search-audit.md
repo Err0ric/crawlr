@@ -10,8 +10,8 @@ Every search entry point, run against one input matrix, with the root cause of e
 | R5 no IDN handling | **fixed** on the server and for typed URLs; a bare IDN on an unlisted TLD still waits for R4 | PR 1 |
 | R6 IPv6 unknown to the page | **fixed** | PR 1 |
 | R8 malformed network input read as a phone number or a handle | **fixed** (`192.0.2.1/24`, `as 13335`); a bare number such as `13335` is still a handle, on purpose | PR 1 |
-| R10 email text not cleaned | **fixed** (brackets, `mailto:`, display name, domain case, IDN domain); the plus-address hint is open | PR 1 |
-| R1 silent nothing for an unusable handle | open | PR 2 |
+| R10 email text not cleaned | **fixed** (brackets, `mailto:`, display name, domain case, IDN domain); the plus-address notice came with PR 2 | PR 1, PR 2 |
+| R1 silent nothing for an unusable handle | **fixed** | PR 2 |
 | R2 names never try handles | open | PR 3 |
 | R4 TLD list as a gate | open | PR 4 |
 | R9 "does not exist" is not a state | open | PR 5 |
@@ -108,11 +108,11 @@ Status: **works**, **partial** (runs, but some of it is wrong or missing), **bro
 | `@Err0ric` | username | 200, the `@` is taken off on both sides | Full case | works |
 | `err.0ric`, `err_0ric`, `err-0ric` | username | 200 | Full case (GitHub: not found, as expected) | works |
 | `12345` | username | 200 | Full case. Ten or eleven digits are read as a phone number instead | works |
-| `Err 0ric` (two words, one with a digit) | username | 400 on every username route | No request is sent. One grey run log line, "Username tools skipped", and an empty case | **broken** (R1) |
-| `érr0ric`, `ёрик`, `李小龙` | username | 400 | Same as above: nothing is asked, one grey line | **broken** (R1) |
-| 65 characters or more | username | 400 | Same as above | **broken** (R1) |
+| `Err 0ric` (two words, one with a digit) | username | 400 on every username route | No request is sent. One grey run log line, "Username tools skipped", and an empty case | **fixed in PR 2**: "Not searched" with the reason under the box and in the case, and a button "Search Err0ric as one username" |
+| `érr0ric`, `ёрик`, `李小龙` | username | 400 | Same as above: nothing is asked, one grey line | **fixed in PR 2**: "Not searched" with the reason under the box and in the case. The odd characters are named; a name search is offered when the text is letters only |
+| 65 characters or more | username | 400 | Same as above | **fixed in PR 2**: "Not searched" with the reason under the box and in the case ("at most 64 characters. This has 65.") |
 | 64 letters that are all a to f | hash | n/a | Looked up as a SHA-256 | partial (edge case) |
-| `err0ric!`, `err0ric#1234` | username | 400 | Same as `Err 0ric` | **broken** (R1) |
+| `err0ric!`, `err0ric#1234` | username | 400 | Same as `Err 0ric` | **fixed in PR 2**: "Not searched" with the reason under the box and in the case, and `err0ric` is offered |
 
 ### Names (Investigate)
 
@@ -122,7 +122,7 @@ Status: **works**, **partial** (runs, but some of it is wrong or missing), **bro
 | `eric  henderson ` | name | 200, same answer | Same | partial (R2) |
 | `John Q Public` (three words) | name | 200, 11 candidates, 11 handles suggested | Same | partial (R2) |
 | Two words that are an alias, not a legal name | name | 200 with no or few candidates | "Nothing found". The obvious joined handle is never tried | **broken** for the user's purpose (R2) |
-| `Err0ric Henderson` | username | 400 | Nothing asked, one grey line | **broken** (R1) |
+| `Err0ric Henderson` | username | 400 | Nothing asked, one grey line | **fixed in PR 2**: "Not searched" with the reason under the box and in the case, with the joined handle offered. Trying the other variants is PR 3 |
 | `Henderson, Eric` | multi | n/a | A toast, "One target at a time for now" | **broken** (R3) |
 | `Test User <test@example.com>` | name | 400 | "Not searched" under the box | **fixed in PR 1**: read as the address |
 
@@ -150,9 +150,9 @@ Status: **works**, **partial** (runs, but some of it is wrong or missing), **bro
 | `test@example.com` | email | 200 | Breaches 217, Holehe 13, Gravatar not found, GitHub and OpenPGP answered | works |
 | `TEST@EXAMPLE.COM` | email | 200, sent as typed | Same answers. Each module lower-cases for itself or relies on the source | works. Since PR 1 the domain is lower-cased once, for every source |
 | ` test@example.com ` | email | trimmed | Same | works |
-| `test+tag@example.com` | email | 200 | Searched literally: 0 breaches where the base address has 217, and nothing offers the base address | partial (R10) |
+| `test+tag@example.com` | email | 200 | Searched literally: 0 breaches where the base address has 217, and nothing offers the base address | **fixed in PR 2**: still searched as typed, and a notice on the case offers the address without the tag |
 | `<test@example.com>`, `mailto:test@example.com` | email | 400 on every route | Every source fails with "Enter a valid email address" | **fixed in PR 1** (was broken, R10) |
-| `test@`, `test@@example.com`, `test@example`, `test @example.com` | **username** | 400 | Nothing asked, one grey line about username tools | **broken** (R1, R10) |
+| `test@`, `test@@example.com`, `test@example`, `test @example.com` | **username** | 400 | Nothing asked, one grey line about username tools | **fixed in PR 2**: "Not searched" with the reason under the box and in the case: "looks like an email address, but not a complete one", with the part before the @ offered as a username and a real domain offered for Recon |
 | `test@bücher.example` | email | 400 | Every source fails | **fixed in PR 1** (was broken, R5) |
 
 ### IPs and ASNs (Recon)
@@ -162,7 +162,7 @@ Status: **works**, **partial** (runs, but some of it is wrong or missing), **bro
 | Public IPv4 (the address of crawlr.lol) | ip | 200 | ASN, InternetDB, redirects and tech answered. TLS and headers: "The TLS handshake failed", correct for a shared edge address | works |
 | `2001:db8::1`, `::1`, `[2001:db8::1]` | **username**, nothing runs | `host` accepts all three. `redirects` answers 400 for the bare form and works with brackets. `[2001:db8::1]:443` is a 400 | The page cannot start an IPv6 case at all | **fixed in PR 1** (was broken, R6). A zone such as `%eth0` is refused |
 | `10.0.0.1`, `192.168.1.1`, `127.0.0.1`, `192.0.2.1` | ip | TLS, headers, redirects: "CrawlR only connects to public internet hosts" (good). ASN: `found`, with an AS number and the org "10.0.0.1 - bgp.he.net", which is a page title. InternetDB: answered with ports for `10.0.0.1` | Half the cards refuse, the other half show data that is not about the visitor's network | **broken** (R7) |
-| `999.1.1.1`, `1.2.3` | **username** | 400 | Nothing asked, one grey line | **broken** (R1) |
+| `999.1.1.1`, `1.2.3` | **username** | 400 from the IP routes; the username routes take it | Correction to the first audit: these are made of handle characters, so they are searched as a username, not dropped. Open: the page does not say that the text was not a valid IP address (PR 4, with the "Domain or username?" prompt) | open (R4) |
 | `192.0.2.1:8080` | **username** | accepted, port dropped | Nothing runs | **fixed in PR 1** (was broken, R3) |
 | `192.0.2.1/24` | **phone** on the landing box, ip in the Recon box | accepted, prefix dropped silently | A CIDR is read as a phone number | **fixed in PR 1**: read as the address, and the line under the box says so. A prefix is not a target of its own |
 | `http://192.0.2.1/` | **username** on the landing box, ip in the Recon box | accepted | Same split as a domain URL | **fixed in PR 1** (was broken in two boxes, R3) |
@@ -232,7 +232,7 @@ One PR per root cause, in this order. Each one updates the tables above.
 | PR | Fixes | What changes | Tests |
 |---|---|---|---|
 | 1, **done** | R3, R5, R6, R8, R10 | **One normalizer**, written twice from one fixture file as the phone cleaner already is: `core/normalize.py` and `normalizeTarget()` in `core.js`, with `tests/fixtures/target_text.json` asserted by both suites. It returns a kind, a cleaned value and, when the text cannot be used, a sentence. It trims, strips `mailto:`, angle brackets, a scheme, credentials, a port, a path, a query, a fragment and a trailing dot, lower-cases hosts and email domains, converts an IDN to its `xn--` form (and keeps the Unicode form for display), reads IPv4 and IPv6 with or without brackets, and reads `AS 13335`. All three boxes call it before `detect()`, and `validate.host`, `email` and `http_url` are built on it | The whole matrix of section 2 as fixture pairs, on both sides |
-| 2 | R1 | **No silent nothing.** When the cleaned text is no usable target, the sentence from the normalizer goes under the box and the case says "Not searched", as name and phone cases already do. When it could be something else, it offers that: "Search `Err0ric` as one handle", "Search this as a name", "Open the domain in Recon" | Route tests for each 400, JS tests for each message |
+| 2, **done** | R1 | **No silent nothing.** When the cleaned text is no usable target, the sentence from the normalizer goes under the box and the case says "Not searched", as name and phone cases already do. When it could be something else, it offers that: "Search `Err0ric` as one handle", "Search this as a name", "Open the domain in Recon" | Route tests for each 400, JS tests for each message |
 | 3 | R2 | **Names also try handles.** A name case runs the directory search as now, then checks the variants the server already builds (joined, dot, underscore, hyphen, initial plus family name, capped at 6) through the existing light probe (`handle-probe`: GitHub, the platform check, Bluesky), one at a time with a pause, and shows which variant matched. Sherlock and Maigret stay a click on a matched variant, never automatic. Two words with a digit (`Err 0ric`) get the same treatment as a handle with a space. Adult and dating sites are never part of it. To decide: whether this runs automatically or behind one "Try these handles" button | Unit tests for the variant generator over the matrix, route tests on recorded answers |
 | 4 | R4 | **Dotted names.** Keep the TLD list as a hint, not a gate: a dotted name whose last label is not on the list gets a choice under the box ("Domain or username?") instead of a silent username run. A `www.` host offers its parent domain | `detect.test.mjs` cases |
 | 5 | R9 | **A domain that does not exist says so.** `run_dns` returns a state per record type (`found`, `none`, `nxdomain`, `failed`). When the name is NXDOMAIN from two resolvers, Recon shows one notice, "This domain does not resolve", and the checks that would only grade an absent domain are skipped with that reason. WHOIS maps "no output" and "no match" to "not registered or not published", not an unknown error | Recorded resolver answers |
@@ -252,5 +252,11 @@ Known limits of PR 1:
 
 - A profile URL (`https://github.com/somebody`) is read as its host and opens Recon on the site, not Investigate on the handle. Reading a handle out of a profile URL is a separate feature.
 - An emoji domain is spelled by browsers and refused by the server's stricter IDNA rules, so it gets a 400 with a sentence. No such name is in the shared fixture.
-- The plus-address hint (R10) and the message for an unusable handle (R1) are PR 2.
 - Clicked through in a local browser: the landing box with a URL that has a port, a path and a query (Recon ran on the host), and the "Read as" line in all three boxes.
+
+Known limits of PR 2:
+
+- The message is the page's own sentence for each kind of refusal, not the server's one sentence for all of them: the page refuses before any request, by the same rule (`tests/fixtures/handle_text.json` is asserted by both suites).
+- A space-separated text offers the joined handle only. Dot, underscore, hyphen and initial variants are PR 3.
+- An email address the page accepts and the server refuses (two dots in a row) still shows as every source failing with "Enter a valid email address". It is visible, but it is not yet one sentence under the box.
+- Clicked through in a local browser: `Err 0ric`, half an address, a handle with a tag, a non-Latin handle, the offer button, and the tagged-address notice.

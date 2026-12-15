@@ -162,6 +162,14 @@ $("#landingForm").addEventListener("submit", (e) => {
   if (t === "multi") { toast("One target at a time for now."); return; }
   if (RECON_TYPES.includes(t)) startRecon(v, known ? { type: known } : {}); else startInvestigate(v);
 });
+// "Search Err0ric as one username", "Open example.com in Recon": what a case that was not searched
+// offers instead. A new case of its own, typed by the button, not a pivot from the one on screen.
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-search-as]"); if (!b || !b.dataset.value) return;
+  if (state.running || recon.state.running) { toast("A run is in progress. Cancel it or wait for it to finish."); return; }
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  if (b.dataset.searchAs === "recon") startRecon(b.dataset.value, { type: b.dataset.searchType === "domain" ? "domain" : "" }); else startInvestigate(b.dataset.value, b.dataset.searchType || "");
+});
 // Pivot buttons in the investigation report ("Run in Investigate" / "Run in Recon").
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-pivot]"); if (!b) return;

@@ -1,5 +1,5 @@
 globalThis.location = { origin: "https://crawlr.lol" };
-const { detect, normalizeTarget, readTarget, readAs, reconType } = await import("../../static/v2/js/core.js");
+const { detect, normalizeTarget, readTarget, readAs, reconType, notSearchable, handleUsable, handleOf, baseAddress } = await import("../../static/v2/js/core.js");
 const cases = { "word.word": "username", "john.smith": "username", "jdoe": "username", "example.com": "domain", "sub.example.co.uk": "domain",
   "crawlr.lol": "domain", "john.dev": "domain", "a@b.com": "email", "8.8.8.8": "ip", "AS15169": "asn", "44d88612fea8a8f36de82e1278abb02f": "hash",
   "+1 253 555 0100": "phone", "Jane Doe": "name", "first.last.name": "domain", "user.name.here": "username",
@@ -73,6 +73,47 @@ if (bad) process.exit(1);
     ["[2001:db8::1]:443", "Read as 2001:db8::1"], ["as 13335", "Read as AS13335"], ["example.com", ""], ["  example.com ", ""], ["Err0ric", ""], ["Jane Doe", ""], ["", ""]];
   for (const [typed, want] of notes) if (readAs(typed) !== want) { wrong++; console.log("FAIL readAs", JSON.stringify(typed), "->", JSON.stringify(readAs(typed)), "expected", JSON.stringify(want)); }
   console.log(wrong ? `${wrong} failed` : `one reading of a target: ${shared.length} shared cases, ${reads.length} boxes, ${notes.length} notes pass`);
+  if (wrong) process.exit(1);
+}
+
+// Text no username source can search. tests/fixtures/handle_text.json is asserted by this suite and
+// by tests/test_handle_text.py: the page searches exactly what the server takes, and says why for the rest.
+{
+  const fs = await import("node:fs");
+  const { cases: handles } = JSON.parse(fs.readFileSync(new URL("../fixtures/handle_text.json", import.meta.url), "utf8"));
+  let wrong = 0;
+  const fail = (...a) => { wrong++; console.log("FAIL", ...a); };
+  for (const c of handles) {
+    const got = notSearchable(c.in);
+    if (handleUsable(handleOf(c.in)) !== c.usable) fail("handleUsable", JSON.stringify(c.in));
+    if (c.usable) { if (got !== null) fail("a usable handle is refused", JSON.stringify(c.in), JSON.stringify(got)); continue; }
+    if (!got) { fail("nothing is said for", JSON.stringify(c.in)); continue; }
+    if (!got.message.includes(c.says)) fail("message", JSON.stringify(c.in), "->", got.message, "expected to say", c.says);
+    const offers = JSON.stringify(got.offers.map((o) => [o.to, o.type, o.value]));
+    if (offers !== JSON.stringify(c.offers)) fail("offers", JSON.stringify(c.in), "->", offers, "expected", JSON.stringify(c.offers));
+    for (const o of got.offers) {
+      // An offer is something that will run: a handle the server takes, a name, or a domain. Never the text that was refused.
+      if (o.type === "username" && o.value === handleOf(c.in)) fail("the refused text is offered back", JSON.stringify(c.in));
+      if (o.type === "username" && (!handleUsable(o.value) || notSearchable(o.value))) fail("an offered handle is not usable", o.value);
+      if (o.type === "domain" && (o.to !== "recon" || readTarget(o.value).type !== "domain")) fail("an offered domain does not read as one", o.value);
+      if (!o.label || /\u2014/.test(o.label)) fail("label", JSON.stringify(o));
+    }
+    if (got.offers.length > 3) fail("more than three offers", JSON.stringify(c.in));
+  }
+  // The detector's other types never reach this rule: it is only asked about a username case.
+  for (const t of ["", "  ", "@"]) if (notSearchable(t) !== null) fail("empty text is not a refusal", JSON.stringify(t));
+  // A tagged address and the mailbox it delivers to.
+  const bases = [["test+tag@example.com", "test@example.com"], ["test+@example.com", "test@example.com"], ["a+b+c@example.com", "a@example.com"], ["test@example.com", ""], ["+tag@example.com", ""], ["test+tag", ""], ["", ""]];
+  for (const [typed, want] of bases) if (baseAddress(typed) !== want) fail("baseAddress", typed, "->", baseAddress(typed), "expected", want);
+  // The page: one rule for the handle, the sentence under the box and in the case, the old grey line gone,
+  // and an offer is a button that starts a new case on a click.
+  const inv = fs.readFileSync(new URL("../../static/v2/js/investigate.js", import.meta.url), "utf8"), app = fs.readFileSync(new URL("../../static/v2/js/app.js", import.meta.url), "utf8");
+  if (/Username tools skipped/.test(inv)) fail("the grey run log line is still the only answer");
+  if (/\[A-Za-z0-9\._-\]\{1,64\}/.test(inv)) fail("investigate.js has its own copy of the handle rule");
+  if (!/const refused = isUser \? notSearchable\(target\) : null;/.test(inv) || !/nameError\(refused\.message\)/.test(inv)) fail("the run does not ask notSearchable");
+  if (!/data-search-as="\$\{o\.to\}" data-value="\$\{o\.value\}" data-search-type="\$\{o\.type\}"/.test(inv)) fail("offers are not buttons");
+  if (!/closest\("\[data-search-as\]"\)/.test(app)) fail("app.js does not handle an offer");
+  console.log(wrong ? `${wrong} failed` : `text no source can search: ${handles.length} shared cases, ${bases.length} tagged addresses pass`);
   if (wrong) process.exit(1);
 }
 
