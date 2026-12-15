@@ -14,6 +14,7 @@
 // Candidates never become facts, never enter identity clusters or the avatar comparison, and
 // carry no picture. Their rows live in four ledger groups of their own (NAME_TIERS).
 
+import { dorkQuery } from "./dork.js";
 import { classifyLink, parseUrl } from "./links.js";
 
 export const NAME_NOTICE = "A name is shared by many people. Everything below is a candidate to look at, not a finding about one person.";
@@ -38,11 +39,13 @@ export const PATTERN_WORD = {
 // Handles that spell out both names. A profile using one of them fits the name (the server's rule).
 const SHORT_PATTERNS = new Set(["gfamily", "givenf", "gmfamily"]);
 
+// Said on the search group: an empty directory list is not an empty internet.
+export const NOT_COVERED = "The directories above do not cover Instagram, X, TikTok, YouTube, Reddit, Facebook or LinkedIn. The searches here do.";
 export const NAME_TIERS = [
   { id: "notable",   title: "Public figure",         cls: "", open: true,  blurb: "Wikidata lists a person with exactly this name. That does not make them the person you are looking for." },
   { id: "people",    title: "People with this name", cls: "", open: true,  blurb: "People and accounts the directories returned for this name, best name fit first. Two rows can be two different people, or one person in two directories. Nothing is fetched or followed until you click." },
   { id: "handles",   title: "Handles to try",        cls: "", open: false, blurb: "Built from the name. Nothing has been checked: a handle here may not exist, or may belong to someone else." },
-  { id: "websearch", title: "Search the web",        cls: "", open: true,  blurb: "These open a search on another site. The name and anything you typed above go to that site." },
+  { id: "websearch", title: "Search the web",        cls: "", open: true,  blurb: `These open a search on another site. The name and anything you typed above go to that site. ${NOT_COVERED}` },
 ];
 const NAME_TIER_IDS = new Set(NAME_TIERS.map((t) => t.id));
 export const isNameTier = (id) => NAME_TIER_IDS.has(id);
@@ -327,6 +330,15 @@ const investigate = (value) => ({ label: "Investigate this", pivot: "investigate
 const enc = encodeURIComponent;
 const bare = (s) => String(s ?? "").replace(/["“”]/g, " ").replace(/\s+/g, " ").trim();
 const term = (s) => (/\s/.test(s) ? `"${s}"` : s);
+// Sites where people hold accounts under their own name and that offer no name search to ask.
+// Each is searched through a search engine, restricted to that site, for the exact name.
+export const SOCIAL_SITES = [
+  { site: "Instagram", hosts: ["instagram.com"] },
+  { site: "X", hosts: ["x.com", "twitter.com"] },
+  { site: "TikTok", hosts: ["tiktok.com"] },
+  { site: "YouTube", hosts: ["youtube.com"] },
+  { site: "Reddit", hosts: ["reddit.com"] },
+];
 export function searchLinks(name, qualifiers = {}) {
   const n = bare(line(String(name ?? ""), 200)), q = readQualifiers(qualifiers);
   if (!n) return [];
@@ -339,6 +351,7 @@ export function searchLinks(name, qualifiers = {}) {
     { site: "Google", kind: "web search", url: `https://www.google.com/search?q=${query}`, keys: given },
     { site: "Bing", kind: "web search", url: `https://www.bing.com/search?q=${query}`, keys: given },
     { site: "DuckDuckGo", kind: "web search", url: `https://duckduckgo.com/?q=${query}`, keys: given },
+    ...SOCIAL_SITES.map((s) => ({ site: `${s.site} (through Google)`, kind: `search of ${s.hosts[0]}`, url: `https://www.google.com/search?q=${enc(dorkQuery({ name: n, sites: s.hosts }))}`, keys: [] })),
     { site: "LinkedIn", kind: "people search", url: `https://www.linkedin.com/search/results/people/?keywords=${enc([n, emp].filter(Boolean).join(" "))}`, keys: emp ? ["employer"] : [] },
     { site: "Facebook", kind: "people search", url: `https://www.facebook.com/search/people/?q=${enc(n)}`, keys: [] },
     { site: "TruePeopleSearch", kind: "people search", url: `https://www.truepeoplesearch.com/results?name=${enc(n)}${loc ? `&citystatezip=${enc(loc)}` : ""}`, keys: loc ? ["location"] : [] },
@@ -388,7 +401,7 @@ export function nameNotices(collected, target) {
   const downText = list(nc.down.map((d) => `${d} (${whyDown(src[d])})`));
   if (!nc.asked.length) out.push({ level: "err", title: "No directory was asked.", text: "The search returned no answer from any directory, so nothing is known either way." });
   else if (!nc.answered.length) out.push({ level: "err", title: "No directory could be asked.", text: `${downText}. That is unknown, not "nobody has this name". Run it again in a few minutes.` });
-  else if (!nc.people.length && !nc.down.length) out.push({ level: "note", title: "No directory had this name.", text: `${list(nc.answered)} answered, and none lists a person with this name. Check the spelling, or try the handles and searches below.` });
+  else if (!nc.people.length && !nc.down.length) out.push({ level: "note", title: "No directory had this name.", text: `${list(nc.answered)} answered, and none lists a person with this name. That is not "not on the internet": these directories do not cover most social sites. Check the spelling, or try the handles and searches below.` });
   else if (!nc.people.length) out.push({ level: "err", title: "No one found in the directories that answered.", text: `${list(nc.answered)} answered and had no one by this name. ${downText} could not be asked, so this is not a clean negative.` });
   else if (nc.down.length) out.push({ level: "err", title: `${plural(nc.down.length, "directory", "directories")} could not be asked.`, text: `${downText}. The rows below say nothing about ${nc.down.length === 1 ? "it" : "them"}: unknown, not "nobody there".` });
   return out;
