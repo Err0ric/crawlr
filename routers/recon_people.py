@@ -1,13 +1,14 @@
 """Lookups about a person: search by name, the accounts and keys behind an email address, and
 when a GitHub account or an account on a site with public post times is active. Name results are candidates: a name is shared by many people."""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from core import validate
 from modules.email_accounts import run_email_accounts
 from modules.github_activity import run_github_activity
 from modules.name_search import run_name_search
+from modules.social_search import run_social_search
 from modules.post_activity import SITES as POST_ACTIVITY_SITES, default_instance, mastodon_instances, run_post_activity
 
 router = APIRouter()
@@ -40,6 +41,20 @@ class PostActivityRequest(BaseModel):
 @router.post("/name-search")
 async def name_search(req: NameSearchRequest):
     return await run_name_search(validate.person_name(req.name), req.location, req.employer, req.keyword)
+
+
+class SocialSearchRequest(BaseModel):
+    name: str = Field(max_length=200)
+
+
+@router.post("/social-search")
+async def social_search(req: SocialSearchRequest, x_brave_key: str = Header(..., max_length=200)):
+    """Profile pages on six social sites for a name, through Brave Search with the caller's own
+    key: six requests to one fixed host. Nothing is cached, stored or logged."""
+    key = x_brave_key.strip()
+    if not key or not key.isascii() or any(ch.isspace() for ch in key):
+        raise HTTPException(status_code=401, detail="A Brave Search API key is required. Add one in Settings.")
+    return await run_social_search(validate.person_name(req.name), key)
 
 
 @router.post("/email-accounts")

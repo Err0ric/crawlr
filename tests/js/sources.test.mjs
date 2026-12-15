@@ -83,7 +83,9 @@ for (const [what, re] of [
   if (/found as/.test(meta(rows("jdoe"), "GitHub")) || /found as/.test(meta(rows(undefined), "Docker Hub"))) fail("a row found as typed claims another spelling");
   if (/found as|<img/.test(meta(rows("<img src=x>"), "Docker Hub"))) fail("a spelling that is not a handle is shown");
   const ren = fs.readFileSync(new URL("../../static/v2/js/renderers.js", import.meta.url), "utf8");
-  if (!/askedAsText\(r\.searched_as\) \? h` <span class="muted small" data-asked-as>\$\{askedAsText\(r\.searched_as\)\}<\/span>`/.test(ren)) fail("the account card does not show the spelling, escaped");
+  if (!/askedAsText\(r\.searched_as\) \? raw\(h` <span class="muted small" data-asked-as>\$\{askedAsText\(r\.searched_as\)\}<\/span>`\)/.test(ren)) fail("the account card does not show the spelling, escaped");
+  // Drawn, not read from the source: the span is a tag on the page and the spelling is text in it.
+  { const R = await import("../../static/v2/js/renderers.js"); const html = String(R.sourceCards.sherlock({ username: "JDoe", total: 1, results: [{ site: "Docker Hub", url: "https://hub.docker.com/u/jdoe/", confidence: "normal", searched_as: "jdoe" }] }) ?? ""); if ((!html.includes('<span class="muted small" data-asked-as>found as jdoe, not as typed</span>') || html.includes("&lt;span"))) fail("the spelling span is drawn as text, not as a tag"); }
 }
 
 console.log(wrong ? `${wrong} failed` : "outside sources: the harvest card and the crt.sh failure lines pass");

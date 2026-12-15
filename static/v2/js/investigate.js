@@ -11,6 +11,7 @@ import { reportHtml } from "./report.js";
 import { openModal, closeModal } from "./ui.js";
 import { pendingChecks, mergeChecks, linkCheckSource, checkPolicy, checkConfirmText } from "./links.js";
 import { makeLinkChecker } from "./linkcheck.js";
+import { readSocial, socialPanel, SOCIAL_CAP } from "./social.js";
 import { nameCase, nameNotices, nameKnown, nameTierView, profileStatus, directoryText, readNameResult, readProfile, readProfiles, readQualifiers, scrubNames, QUALIFIERS, NAME_SOURCE, NAME_SOURCE_DESC, NAME_NOT_USABLE } from "./names.js";
 import { renderNameKnown, nameNoticesHtml, patchRow, makeLog, renderTiers, bindLedger, renderFacts, renderIdentityFacts, failedNotice, diffRuns, diffNotice, standaloneHtml, makeTabs, setTabCount, renderBrief, casePrint, renderVerdict, bindVerdict, identityHead, skeletonCards, addedFactsHtml, renderAnalysis, renderNext, trailHtml, activityBlocks, readingId, footprintHtml, diffCaptures, diffChoice, diffHint, DIFF_SAME } from "./workbench.js";
 import { investigateTiles, writeHistory, boundAvatarHash } from "./present.js";
@@ -170,6 +171,31 @@ const pending = new Map();
 // asked: the keys of every source this run started, so a cancelled run knows which never answered.
 const asked = new Set();
 export const state = { nameInvalid: "", offers: [], target: "", type: "", collected: {}, ai: null, deepDive: null, historyId: null, running: false, cancelled: false, controller: null, prev: null, aiBusy: false, ran: 0, view: "", live: false, imported: false, adultMode: false, adultBlocked: "", minor: null };
+// The social site search of a name case (social.js). Kept apart from state.collected on purpose:
+// what is in there is saved, exported and given to the AI, and these rows must be none of those.
+const social = { name: "", phase: "idle", result: null, used: 0 };
+const socialHtml = () => {
+  if (state.type !== "name" || state.nameInvalid || !state.target || state.running) return "";
+  if (social.name !== state.target) Object.assign(social, { name: state.target, phase: "idle", result: null });
+  return socialPanel({ name: state.target, hasKey: !!getKey("brave"), phase: social.phase, result: social.result, used: social.used });
+};
+async function runSocialSearch() {
+  const name = state.target, key = getKey("brave");
+  if (state.type !== "name" || state.nameInvalid || !name || !key || state.running || social.phase === "busy" || social.used >= SOCIAL_CAP) return;
+  Object.assign(social, { name, phase: "busy", result: null, used: social.used + 1 });
+  renderLedger();
+  let result;
+  try {
+    result = readSocial(await post("/api/recon/social-search", { name }, { "X-Brave-Key": key })) || { failed: true, error: "The answer could not be read.", auth: false, profiles: [], sites: {} };
+  } catch (err) {
+    result = { failed: true, error: String(err?.detail || err?.message || "The search failed.").slice(0, 200), auth: err?.status === 401, profiles: [], sites: {} };
+  }
+  // The case on screen may have changed while the search ran. Its answer belongs to the name asked.
+  if (state.target !== name || state.type !== "name") { Object.assign(social, { name: "", phase: "idle", result: null }); return; }
+  Object.assign(social, { phase: "done", result });
+  renderLedger();
+  $("#socialPanel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
 const checkKey = () => `crawlr_checked_${state.target}`;
 const checked = () => new Set(store.get(checkKey(), []));
 
@@ -256,7 +282,7 @@ function renderLedger(opts = {}) {
   const isName = state.type === "name" && !state.nameInvalid;
   // When the search answered but its directories did not, the name notice already names each one.
   const failedShown = failedSources().filter((f) => !(isName && f.key === "nameResult" && nameCase(state.collected, state.target).result));
-  $("#notices").innerHTML = (isName ? nameNoticesHtml(nameNotices(state.collected, state.target)) : "") + failedNotice(failedShown) + spellingNotice() + plusNotice() + adultNotice() + (diff ? diffNotice(diff, state.prev.ts) : "");
+  $("#notices").innerHTML = (isName ? nameNoticesHtml(nameNotices(state.collected, state.target)) : "") + failedNotice(failedShown) + spellingNotice() + plusNotice() + adultNotice() + (diff ? diffNotice(diff, state.prev.ts) : "") + socialHtml();
   const nothing = state.running
     ? `<div class="empty"><h3>Collecting</h3><p>Findings appear here as each source answers.</p></div>`
     : state.nameInvalid ? h`<div class="empty"><h3>Not searched</h3><p>${state.nameInvalid} ${state.type === "phone" ? "Nothing was looked up." : state.type === "username" ? "No source was asked." : "No directory was asked."}</p>${raw(offersHtml(state.offers))}</div>`
@@ -817,6 +843,7 @@ document.addEventListener("click", (e) => {
   if (b && b.dataset.openReport === "summary" && !$("#reportSection").hidden) { $("#reportBody").hidden = false; $("#reportSection").scrollIntoView({ behavior: "smooth", block: "start" }); $("#reportSection").focus({ preventScroll: true }); }
   else if (b) openReport(b.dataset.openReport);
   if (e.target.closest('[data-retry-source="emailAccounts"]')) retryEmailAccounts();
+  if (e.target.closest("[data-social-search]")) runSocialSearch();
   if (e.target.id === "deepDiveBtn") confirmDeepDive();
   if (e.target.id === "invAiRun") runAi();
   if (e.target.id === "invAiCopy") copyPrompt("/api/analyze/prompt", aiPayload());

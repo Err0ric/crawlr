@@ -388,3 +388,22 @@ Maigret and letter case, measured the same day on `Err0ric` and `err0ric`, two r
 - OpenStreetMap answered for the typed spelling only, both times. Its names keep their case, so lower-casing the handle for Maigret would lose it. The handle is sent as typed, as before.
 - Championat and Steam came and went between runs of the same spelling: noise, not case.
 
+## PR 13: a name search of the social sites
+
+The gap named under PR 10: no large social site can be asked for a name without an account. A search engine has read their public profile pages, so the name is searched there.
+
+- **Source.** Brave Search's web search API, chosen by the owner from a comparison of eight providers made from their own pages on 2026-12-15. Google's Custom Search JSON API is closed to new customers and ends on 2027-01-01. Brave has an index of its own, documents the exact phrase and `site:` operators, and has no clause against searching for a person.
+- **Key.** The investigator's own, entered in Settings and sent in a header. CrawlR has no key of its own. A month of Brave's free credit is about 1,000 requests, and one search is six.
+- **What is asked.** `"the name" site:instagram.com`, and the same for X, TikTok, YouTube, Reddit and LinkedIn. Location, employer and keyword are not sent.
+- **When.** On a click, never with the case. Three searches a minute per visitor on the server, ten per page load in the browser.
+- **What comes back.** The address of a profile page, the handle in it and the page title. A post, a video, a search page or an address on any other host is dropped, on the server and again in the browser. No snippet, picture or date is read.
+- **What it is not.** A row is a candidate that carries the name. It is not a finding, it is not in "What we know", the brief, the report or the AI input, and it is not saved with the case or exported: Brave's terms allow transient use only, and the rows are kept out of the case's data so that this holds by construction.
+- **States.** Per site: found, answered with nothing, or could not be asked. A rejected key and a key with no credit left stop the search and say so.
+
+Known limits of PR 13:
+
+- **Not run against Brave.** No key was available. The request and the answer's shape are written from Brave's API reference, and the tests replay that shape. Whether Brave's index holds enough Instagram, X and TikTok profile pages to be useful is not known until a real key is tried.
+- A key entered on crawlr.lol passes through CrawlR's server on its way to Brave, as the Hunter and Shodan keys do. Brave's terms say a key is not to be shared with a third party; whether a hosted tool acting for the key's owner counts is for the owner of the key to judge. Running CrawlR locally avoids the question.
+- Facebook is not searched: its profile addresses have no one shape to tell from its other pages.
+- The rows are gone on reload. That is the price of not storing them.
+
