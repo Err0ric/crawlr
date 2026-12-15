@@ -59,7 +59,8 @@ import { classifyLink, sealLink, sealFact, readChecks, applyCheck, markUnsendabl
 import { evaluateSimilar, addedProfiles, similarItems, similarBrief, similarBase, similarHandles, fromFile, SIMILAR_GROUP, SIMILAR_BLURB, SIMILAR_SOURCE } from "./similar.js";
 import { TYPE_LABEL } from "./core.js";
 import { clusterIdentities, standing, meaningfulName, nameTokens, looksBoilerplate, linkParts, urlsIn, readPick } from "./identity.js";
-import { NAME_TIERS, isNameTier, nameItems, nameForAi, nameMarkdownHead } from "./names.js";
+import { NAME_TIERS, isNameTier, nameItems, nameCase, nameForAi, nameMarkdownHead } from "./names.js";
+import { caseSpellings, readSpellingChecks, checkLine, checksSummary, SPELLING_WORD } from "./variants.js";
 import { PHONE_TIERS, phoneView, phoneItems, phoneFacts, phoneForAi } from "./phone.js";
 import { withoutAdult, adultRows, adultOn, adultAllowed, adultForAi, adultFound, adultMarkdown, blockForAi, reportForExport, adultHost, handleOf, isAdultRow, readiness, adultRequests, readBlock, stripGuard, blockText, blockFromScan, blockFromRefusal, usernameBody, ADULT_GROUP, ADULT_NOTICE, ADULT_SOURCE, ADULT_LOG, CANCELLED_TEXT } from "./adult.js";
 import { scanProfiles, sourceRoles } from "./minorscan.js";
@@ -988,6 +989,17 @@ export function buildEvidence(collected, target, typeArg) {
   // leads above, so a person who shares the name is never written up as the target.
   if (type === "name") for (const r of nameItems(c, target)) items.push(r);
 
+  // --- spellings of the name, or of text with a space, as handles (variants.js) ---------
+  // Up to six were checked on their own when the case ran. A row says whether an account
+  // with that handle exists, per site, and nothing about whose it is: no profile is read
+  // into the case, and the full search of a spelling is the row's button.
+  {
+    const spell = caseSpellings(type, target, type === "name" ? nameCase(c, target).handles : null);
+    if (type === "username") for (const x of spell) items.push({ tier: "handles", what: x.value, url: "", link_kind: "none", meta: SPELLING_WORD[x.pattern], source: "built from the words typed", key: `handle:${x.value}`, action: { label: "Full search", pivot: "investigate", value: x.value, type: "username" } });
+    const checks = readSpellingChecks(c.handleChecks, spell);
+    for (const it of items) if (it.tier === "handles" && checks[it.what]) { const l = checkLine(checks[it.what]); it.check = l.state; it.meta = `${it.meta} · ${l.text}`; }
+  }
+
   // --- adult and dating sites: their own group, from the unfiltered case -----------------
   for (const r of adultRows(collected, target, type)) items.push(r);
 
@@ -1117,7 +1129,15 @@ const EMAIL_BLURB = {
   linked: "Tied to this address by a record: an account GitHub attributes commits with the address to, a key the key server verified for it by mail, a site whose sign-up check answered for it, or Gravatar's record for it. A profile tied to that identity by a strong signal is here too. Each row says which.",
   unverified: "Reported, and nothing was read: an account GitHub's search matched to this address without its profile being read, commits GitHub ties to no account, and other addresses on the same domain. Open and check before relying on one.",
 };
-export const ledgerTiers = (target, type) => type === "name" ? NAME_TIERS.map((t) => ({ ...t })) : type === "phone" ? PHONE_TIERS.map((t) => ({ ...t })) : TIERS.map((t) => (t.id === "hosts" && type === "email" && emailParts(target).domain ? { ...t, title: `Hosts on ${emailParts(target).domain}` } : type === "email" && Object.hasOwn(EMAIL_BLURB, t.id) ? { ...t, blurb: EMAIL_BLURB[t.id] } : t));
+// Text with a space that was typed as a username has one group: its spellings as handles.
+export const SPELLING_TIER = { id: "handles", title: "Spellings to try", cls: "", open: true, blurb: "Built from the words you typed. Nothing has been checked: a handle here may not exist, or may belong to someone else." };
+// The first line of "Handles to try" or "Spellings to try" once the case has checked some of them.
+export function spellingBlurb(target, type, collected) {
+  const c = collected && typeof collected === "object" ? collected : {};
+  const spell = caseSpellings(type, target, type === "name" ? nameCase(c, target).handles : null);
+  return checksSummary(spell, readSpellingChecks(c.handleChecks, spell));
+}
+export const ledgerTiers = (target, type, collected) => (type === "name" || (type === "username" && caseSpellings(type, target).length)) ? (type === "name" ? NAME_TIERS : [SPELLING_TIER]).map((t) => { const said = t.id === "handles" ? spellingBlurb(target, type, collected) : ""; return said ? { ...t, blurb: said, open: true, checked: true } : { ...t }; }) : type === "phone" ? PHONE_TIERS.map((t) => ({ ...t })) : TIERS.map((t) => (t.id === "hosts" && type === "email" && emailParts(target).domain ? { ...t, title: `Hosts on ${emailParts(target).domain}` } : type === "email" && Object.hasOwn(EMAIL_BLURB, t.id) ? { ...t, blurb: EMAIL_BLURB[t.id] } : t));
 
 // The account rows the AI prompt and the report use, so they match the screen exactly.
 // status is the tier id: linked, matches, different or unverified.
@@ -1332,7 +1352,7 @@ export function caseMarkdown({ collected, target, type, ran = 0, tallyLine = "",
     ...(type === "name" ? nameMarkdownHead(collected, target) : [`## What we know${main ? ` (primary identity: ${main.label}, from ${main.sites.join(", ")})` : ""}`, ...(choice ? [choice] : []), ...(facts.length ? facts.map(factLine) : ["- Nothing extracted"]), "", ...analysisMarkdown(analysis.assessment, analysis.suggestions)]),
     ...(added.length ? [`## ${ADDED_HEADING}`, ...added.flatMap((a) => a.facts.map((f) => `- **${f.k}:** ${mdLink(f, f.v)} _(${f.source})_`)), ""] : []),
     ...(others.length ? ["## Other people using this handle", "_Not removed from the case. Check whether each is connected to the primary identity before leaving them out._", ...others.map((v) => `- **${v.label}:** ${v.sites.join(", ")}`), ""] : []),
-    ...ledgerTiers(target, type).filter((t) => t.id !== "adult").flatMap((t) => { const rows = items.filter((i) => i.tier === t.id); return rows.length ? [`## ${t.title} (${rows.length})`, ...(isNameTier(t.id) ? [`_${t.blurb}_`] : []), ...rows.flatMap((i) => [`- ${mdLink(i)}${mdNote(i) ? ` · ${mdNote(i)}` : ""} _(${i.source})_`, ...detailMarkdown(i.detail), ...archiveMarkdown(i.archive?.view), ...archiveDiffMarkdown(i.archiveDiff), ...commitEmailsMarkdown(i.commitEmails)]), ""] : []; }),
+    ...ledgerTiers(target, type, collected).filter((t) => t.id !== "adult").flatMap((t) => { const rows = items.filter((i) => i.tier === t.id); return rows.length ? [`## ${t.title} (${rows.length})`, ...(isNameTier(t.id) ? [`_${t.blurb}_`] : []), ...rows.flatMap((i) => [`- ${mdLink(i)}${mdNote(i) ? ` · ${mdNote(i)}` : ""} _(${i.source})_`, ...detailMarkdown(i.detail), ...archiveMarkdown(i.archive?.view), ...archiveDiffMarkdown(i.archiveDiff), ...commitEmailsMarkdown(i.commitEmails)]), ""] : []; }),
     ...(timeline.length ? ["## Timeline", "_Every date was reported by a source in this run. A date marked self-declared was written by the account holder or inside a commit or a key, and can be false._", ...timeline.map((e) => `- ${e.date} · ${mdLink(e, e.title)}${e.detail ? ` · ${e.detail}` : ""} _(${e.source} · ${e.basis_text})_`), ""] : []),
     // GitHub activity is the case's own only while the GitHub account is. Otherwise it is
     // exported under a heading that says whose it is, never as the target's.

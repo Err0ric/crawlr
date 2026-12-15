@@ -14,6 +14,7 @@ import { makeLinkChecker } from "./linkcheck.js";
 import { nameCase, nameNotices, nameKnown, nameTierView, profileStatus, directoryText, readNameResult, readProfile, readProfiles, readQualifiers, scrubNames, QUALIFIERS, NAME_SOURCE, NAME_SOURCE_DESC, NAME_NOT_USABLE } from "./names.js";
 import { renderNameKnown, nameNoticesHtml, patchRow, makeLog, renderTiers, bindLedger, renderFacts, renderIdentityFacts, failedNotice, diffRuns, diffNotice, standaloneHtml, makeTabs, setTabCount, renderBrief, casePrint, renderVerdict, bindVerdict, identityHead, skeletonCards, addedFactsHtml, renderAnalysis, renderNext, trailHtml, activityBlocks, readingId, footprintHtml, diffCaptures, diffChoice, diffHint, DIFF_SAME } from "./workbench.js";
 import { investigateTiles, writeHistory, boundAvatarHash } from "./present.js";
+import { caseSpellings, checkFromProbe, checkFailed, checkLog, readSpellingChecks, SPELLING_SOURCE } from "./variants.js";
 import { readPhone, phoneTileExtra, readRegion, needsCountry, defaultRegion, PHONE_REGIONS, PHONE_SOURCE, PHONE_SOURCE_DESC, PHONE_NOT_USABLE } from "./phone.js";
 import { buildCaseFile } from "./casefile.js";
 import { readSimilar, readProbe, similarBase, probeStatus, similarBlurb } from "./similar.js";
@@ -188,6 +189,11 @@ const hasAdult = () => adultAllowed(state.collected, state.target, state.type);
 // What a case that was not searched could have been meant as. One button each, and a click starts
 // that case: nothing here runs on its own. (The click is handled in app.js, data-search-as.)
 const offersHtml = (offers) => (offers.length ? `<p class="empty-offers">${offers.map((o) => h`<button type="button" class="btn btn-sm" data-search-as="${o.to}" data-value="${o.value}" data-search-type="${o.type}">${o.label}</button>`).join(" ")}</p>` : "");
+// Text with a space, typed as a username: why it was not searched as typed, and what was done instead.
+function spellingNotice() {
+  if (state.type !== "username" || !state.nameInvalid || !caseSpellings(state.type, state.target).length) return "";
+  return h`<div class="notice" role="note" id="spellingNotice">${state.nameInvalid} Its spellings as one handle are listed below${state.running ? " and are being checked" : ""}. ${raw(offersHtml(state.offers))}</div>`;
+}
 // A plus address is a search of its own. The notice says so and offers the address it delivers to.
 function plusNotice() {
   const base = state.type === "email" && !state.running ? baseAddress(state.target) : "";
@@ -250,7 +256,7 @@ function renderLedger(opts = {}) {
   const isName = state.type === "name" && !state.nameInvalid;
   // When the search answered but its directories did not, the name notice already names each one.
   const failedShown = failedSources().filter((f) => !(isName && f.key === "nameResult" && nameCase(state.collected, state.target).result));
-  $("#notices").innerHTML = (isName ? nameNoticesHtml(nameNotices(state.collected, state.target)) : "") + failedNotice(failedShown) + plusNotice() + adultNotice() + (diff ? diffNotice(diff, state.prev.ts) : "");
+  $("#notices").innerHTML = (isName ? nameNoticesHtml(nameNotices(state.collected, state.target)) : "") + failedNotice(failedShown) + spellingNotice() + plusNotice() + adultNotice() + (diff ? diffNotice(diff, state.prev.ts) : "");
   const nothing = state.running
     ? `<div class="empty"><h3>Collecting</h3><p>Findings appear here as each source answers.</p></div>`
     : state.nameInvalid ? h`<div class="empty"><h3>Not searched</h3><p>${state.nameInvalid} ${state.type === "phone" ? "Nothing was looked up." : state.type === "username" ? "No source was asked." : "No directory was asked."}</p>${raw(offersHtml(state.offers))}</div>`
@@ -260,7 +266,7 @@ function renderLedger(opts = {}) {
   // The adult group says what its count is made of, under its heading.
   // A case the minor guard stopped has one row in that group's place, open, saying why.
   const stopped = adultItems(items).some(isBlockRow);
-  const tiers = nameTierView(ledgerTiers(state.target, state.type).map((t) => (t.id === "adult" ? (stopped ? { ...t, open: true, count: "not checked", blurb: NOT_RUN_KINDS.includes(readBlock(state.collected.adultBlock)?.kind) ? NOT_RUN_BLURB : NOT_CHECKED_BLURB } : { ...t, note: adultSummary(adultItems(items)) }) : t.id === "similar" ? { ...t, blurb: similarBlurb(items) }
+  const tiers = nameTierView(ledgerTiers(state.target, state.type, state.collected).map((t) => (t.id === "adult" ? (stopped ? { ...t, open: true, count: "not checked", blurb: NOT_RUN_KINDS.includes(readBlock(state.collected.adultBlock)?.kind) ? NOT_RUN_BLURB : NOT_CHECKED_BLURB } : { ...t, note: adultSummary(adultItems(items)) }) : t.id === "similar" ? { ...t, blurb: similarBlurb(items) }
     // After a pick the rows that moved to another person are shown, not folded away.
     : t.id === "different" && ev.identity.picked ? { ...t, open: true } : t)), items);
   renderTiers($("#ledger"), items, tiers, checked(), nothing, { check: (tier) => checker.waiting(tier), pending: state.running ? [...pending.values()] : [], imported: state.imported, handle: state.type === "username" ? state.target.replace(/^@/, "") : "", open });
@@ -667,6 +673,9 @@ function summary() {
   // A name case counts candidates. They are not findings, and are never called that.
   const t = tally(), isName = state.type === "name";
   const found = isName ? plural(items.filter((i) => i.tier === "people").length, "candidate") : plural(items.filter(isFinding).length, "finding");
+  // Text with a space was not searched as typed, and its spellings were checked instead.
+  const spelled = state.nameInvalid && state.type === "username" ? items.filter((i) => i.tier === "handles") : [];
+  if (spelled.length) { const n = spelled.filter((i) => i.check).length, ex = spelled.filter((i) => i.check === "exists").length; const said = `not searched as typed · ${plural(n, "spelling")} checked · ${ex} ${ex === 1 ? "exists" : "exist"}`; return { items, t, log: `${state.cancelled ? "Cancelled · " : ""}${said[0].toUpperCase()}${said.slice(1)}`, head: `${TYPE_LABEL[state.type]} · ${said}` }; }
   if (state.nameInvalid) return { items, t, log: `Not searched: that is not a usable ${state.type === "phone" ? "phone number" : state.type === "username" ? "username" : "name"}`, head: `${TYPE_LABEL[state.type]} · not searched` };
   return { items, t, log: `${state.cancelled ? "Cancelled · partial results · " : ""}${tallyText(t)} · ${found}`, head: `${TYPE_LABEL[state.type]} · ${found} · ${tallyText(t)}${state.cancelled ? " · cancelled, partial" : ""}` };
 }
@@ -746,7 +755,7 @@ function renderHead(meta) {
 // ---- AI panel ---------------------------------------------------------------------
 // Never an adult or dating site: Deep Dive reads the pages it is given (see deepDiveUrls).
 const profileUrls = () => deepDiveUrls(state.collected);
-const hasData = () => Object.entries(state.collected).some(([k, v]) => !["adultMode", "adultBlock", "nameQualifiers", "nameProfiles", "notAnswered", "phoneRegion", "similar", ...CASEWORK_KEYS].includes(k) && v && (typeof v === "object" ? sourceOutcome(v).state !== "error" : true));
+const hasData = () => Object.entries(state.collected).some(([k, v]) => !["adultMode", "adultBlock", "nameQualifiers", "nameProfiles", "notAnswered", "phoneRegion", "similar", "handleChecks", ...CASEWORK_KEYS].includes(k) && v && (typeof v === "object" ? sourceOutcome(v).state !== "error" : true));
 
 // What the report will cover, said for the kind of target on screen.
 const AI_PITCH = {
@@ -979,6 +988,35 @@ function adultRefused(err) {
 }
 // opts.badInput(err): the server refused the input itself (400 or 422). That is a message for the
 // person typing, not a source that failed, so nothing is stored for it.
+// The light check of each spelling of a name, or of text with a space (variants.js): one request
+// per handle to CrawlR's probe, two at a time, at most six. Only whether an account exists is kept.
+// A check that fails is recorded as failed for that handle, and the others go on.
+async function runSpellings(list) {
+  const c = state.collected, queue = list.slice(0, 6);
+  if (!queue.length) return;
+  asked.add("handleChecks");
+  const one = async () => {
+    for (let x = queue.shift(); x && !state.cancelled; x = queue.shift()) {
+      const v = x.value, row = log.add(`${SPELLING_SOURCE} · ${v}`);
+      pending.set(row, SPELLING_SOURCE);
+      let entry;
+      try {
+        entry = checkFromProbe(await post("/api/recon/handle-probe", { username: v }, {}, state.controller?.signal), v) || checkFailed(v, { message: "The answer could not be read." });
+      } catch (err) {
+        pending.delete(row);
+        if (err.code === "cancelled") { log.set(row, `${SPELLING_SOURCE} · ${v} · cancelled`, "skip"); return; }
+        entry = checkFailed(v, err);
+      }
+      pending.delete(row);
+      c.handleChecks = { ...(c.handleChecks || {}), [v]: entry };
+      log.set(row, checkLog(v, entry), entry.error ? "err" : entry.sources && Object.values(entry.sources).some((s) => s === "found" || s === "taken") ? "done" : "none");
+      renderLedger();
+    }
+  };
+  await Promise.all([one(), one()]);
+  // Kept in the checked, bounded shape, so History and exports hold nothing else.
+  if (c.handleChecks) { c.handleChecks = readSpellingChecks(c.handleChecks, list); if (!Object.keys(c.handleChecks).length) delete c.handleChecks; }
+}
 async function runSource(label, url, body, headers, key, opts = {}) {
   const row = log.add(label);
   pending.set(row, label); asked.add(key);
@@ -1165,7 +1203,10 @@ export async function run(targetRaw, typeOverride, opts = {}) {
   // Text no username source can search is not dropped quietly: the case says "Not searched", the
   // sentence goes under the box as well, and what it may have been meant as is offered as buttons.
   const refused = isUser ? notSearchable(target) : null;
-  if (refused) { state.nameInvalid = refused.message; state.offers = refused.offers; nameError(refused.message); }
+  // Text with a space has spellings as one handle. They are rows of the case, checked below, so
+  // the joined handle is not offered as a button of its own. The name search still is.
+  const spelled = refused ? caseSpellings(type, target) : [];
+  if (refused) { state.nameInvalid = refused.message; state.offers = spelled.length ? refused.offers.filter((o) => o.type !== "username") : refused.offers; nameError(refused.message); }
 
   if (type === "hash") {
     if (srcOn("hash")) await runSource("Hash lookup", "/api/hash/hash", { hash: target }, {}, "hash");
@@ -1196,9 +1237,13 @@ export async function run(targetRaw, typeOverride, opts = {}) {
       } });
       // Kept in the checked, bounded shape, so History and exports hold nothing else.
       if (c.nameResult && !c.nameResult.error && !c.nameResult.error_code) c.nameResult = readNameResult(c.nameResult) || { error: "The answer could not be read.", error_code: "bad_response", error_detail: "" };
+      // The spellings of the name as handles, checked on their own (variants.js). The full
+      // search of one stays a click.
+      if (!state.nameInvalid && c.nameResult && !c.nameResult.error && !c.nameResult.error_code) await runSpellings(caseSpellings(type, target, c.nameResult.handles));
     } else log.add(`${NAME_SOURCE} · switched off, so only the outbound searches are listed`, "skip");
   } else {
     const jobs = [];
+    if (spelled.length) await runSpellings(spelled);
     // The ordinary run never asks an adult or dating site: nsfw is false on these two requests,
     // whatever the mode. Those sites are a pass of their own, after everything below has answered.
     if (handleOk) for (const r of ordinaryRequests(handle, { sherlock: on("sherlock"), maigret: on("maigret") })) jobs.push(runSource(r.label, r.url, r.body, {}, r.key));
@@ -1417,6 +1462,8 @@ export function loadHistory(idOrEntry) {
   $("#targetInput").value = e.target;
   // Opening a saved name case puts its qualifiers back and fetches nothing.
   nameError(""); setQualifiers(state.collected.nameQualifiers);
+  // A saved case of text with a space says again why it was not searched as typed.
+  { const rf = kind === "username" ? notSearchable(e.target) : null; if (rf) { state.nameInvalid = rf.message; state.offers = caseSpellings(kind, e.target).length ? rf.offers.filter((o) => o.type !== "username") : rf.offers; nameError(rf.message); } }
   // A saved phone case puts its country back, so a re-run reads the number the same way.
   if (readRegion(state.collected.phoneRegion)) regionSelect.value = readRegion(state.collected.phoneRegion);
   renderSources(state.type);
