@@ -137,6 +137,7 @@ node tests/js/adult.test.mjs
 node tests/js/variants.test.mjs
 node tests/js/absent.test.mjs
 node tests/js/sources.test.mjs
+node tests/js/dork.test.mjs
 node tests/js/modes.test.mjs
 node tests/js/names.test.mjs
 node tests/js/design.test.mjs

@@ -1,0 +1,48 @@
+// The Dorks tool's query. Run: node tests/js/dork.test.mjs
+import fs from "node:fs";
+const { dorkQuery } = await import("../../static/v2/js/dork.js");
+
+let wrong = 0;
+const cases = [
+  // A handle on its own: one plain word stays bare, anything else is one exact phrase.
+  [{ handle: "Err0ric" }, "Err0ric"],
+  [{ handle: "jane.doe_1-x" }, "jane.doe_1-x"],
+  [{ handle: "Jane Doe" }, '"Jane Doe"'],
+  [{ handle: "  Jane   Doe  " }, '"Jane Doe"'],
+  [{ handle: "@Err0ric" }, "Err0ric"],
+  [{ handle: "@Jane Doe" }, '"Jane Doe"'],
+  [{ handle: "jane+doe" }, '"jane+doe"'],
+  [{ handle: "jane:doe" }, '"jane:doe"'],
+  [{ handle: "-jane" }, '"-jane"'],                       // a leading minus would exclude the word
+  [{ handle: "site:example.com" }, '"site:example.com"'],  // never an operator
+  [{ handle: "jane OR doe" }, '"jane OR doe"'],
+  [{ handle: 'ja"ne do"e' }, '"jane doe"'],
+  [{ handle: "“Jane Doe”" }, '"Jane Doe"'],
+  // With a name it was always quoted, and still is.
+  [{ name: "Jane Doe", handle: "jdoe" }, '("jdoe" OR "Jane Doe")'],
+  [{ name: "Jane Doe", handle: "Jane D" }, '("Jane D" OR "Jane Doe")'],
+  [{ name: "Jane Doe" }, '"Jane Doe"'],
+  // The other fields, unchanged.
+  [{ handle: "jdoe", location: "Portland, OR", employer: "Acme Corp", email: "jane@example.com" }, 'jdoe "Portland, OR" "Acme Corp" "jane@example.com"'],
+  [{ handle: "Jane Doe", keywords: "resume" }, '"Jane Doe" "resume"'],
+  [{ handle: "jdoe", keywords: "resume, conference talk ,, podcast" }, 'jdoe ("resume" OR "conference talk" OR "podcast")'],
+  [{ handle: "jdoe", sites: ["github.com"] }, "jdoe site:github.com"],
+  [{ handle: "Jane Doe", sites: ["github.com", "filetype:pdf"] }, '"Jane Doe" (site:github.com OR filetype:pdf)'],
+  // Nothing to search.
+  [{}, ""], [{ handle: "   " }, ""], [{ handle: "@" }, ""], [{ handle: '""' }, ""], [{ keywords: " , " }, ""], [undefined, ""],
+];
+for (const [fields, want] of cases) {
+  const got = dorkQuery(fields);
+  if (got !== want) { wrong++; console.log("FAIL", JSON.stringify(fields), "->", got, "expected", want); }
+}
+// Quotes always pair, whatever is typed.
+for (const typed of ['a"b"c d', '"', 'x " y', "“a b"]) {
+  const n = (dorkQuery({ handle: typed, name: typed, keywords: typed }).match(/"/g) || []).length;
+  if (n % 2) { wrong++; console.log("FAIL unbalanced quotes for", typed); }
+}
+// The page builds its query here and nowhere else.
+const tools = fs.readFileSync(new URL("../../static/v2/js/tools.js", import.meta.url), "utf8");
+if (!/const query = dorkQuery\(\{ name: v\("#dkName"\), handle: v\("#dkHandle"\)/.test(tools) || /parts\.push\(user\)/.test(tools)) { wrong++; console.log("FAIL the Dorks tool does not use dorkQuery"); }
+
+console.log(wrong ? `${wrong} failed` : `dork query: ${cases.length} cases pass`);
+if (wrong) process.exit(1);
