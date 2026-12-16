@@ -380,10 +380,14 @@ const THUMB = extra.avatarHash.results.find((r) => r.thumb).thumb;
   ok(/text-decoration:\s*underline dashed/.test(bodyOf(".lk-unverified")) && /border-style:\s*dashed/.test(bodyOf(".vt.line-dashed")) && /border-left-style:\s*dashed/.test(bodyOf(".tile.line-dashed")) && /border-left-style:\s*dashed/.test(bodyOf(".key-row.line-dashed")), "unverified links, unknown tiles, report tiles and the landing key are dashed the same way");
   ok(/border-left-style:\s*solid/.test(bodyOf(".ev.is-checked")) && /border-style:\s*solid/.test(bodyOf(".cp.is-checked")), "a checked page is drawn solid");
   for (const [tone, token] of [["flag", "--flag"], ["linked", "--linked"], ["match", "--match"], ["different", "--different"], ["unverified", "--unverified"]]) ok(bodyOf(`.ev.tone-${tone}`).includes(`--tone: var(${token})`) && bodyOf(`.cp.tone-${tone}`).includes(`--tone: var(${token})`), `tone ${tone} is ${token} on cards and pills`);
-  // Purple: the primary action, the brand, the active mode, the skip link, selection and focus.
-  const allowed = /focus-visible|^\.btn-primary(:hover)?$|^\.brand \.r$|aria-current=page|^\.skip$|^::selection$/;
+  // Purple: the primary action, the brand, where you are (the active mode and the open result
+  // tab), the skip link, selection and focus.
+  const allowed = /focus-visible|^\.btn-primary(:hover)?$|^\.brand \.r$|aria-current=page|^\.tabs button\[aria-selected=true\]( \.tab-n)?$|^\.skip$|^::selection$/;
   const purple = rules.filter((r) => /var\(--(violet|on-violet)/.test(r.body) && !/^:root|^@|data-theme/.test(r.sel));
   const stray = purple.filter((r) => !r.sel.split(",").every((x) => allowed.test(x.trim().replace(/^[^.:\[]*\{?/, "")) || allowed.test(x.trim())));
+  // The open tab: a violet mark under it and a violet tint, never the solid violet of the primary button.
+  ok(/border-bottom-color:\s*var\(--violet\)/.test(bodyOf(".tabs button[aria-selected=true]")) && /background:\s*var\(--violet-bg\)/.test(bodyOf(".tabs button[aria-selected=true]")) && !/violet-2|on-violet/.test(bodyOf(".tabs button[aria-selected=true]") + bodyOf(".tabs button[aria-selected=true] .tab-n")), "the open tab is marked in violet, without the primary button's fill");
+  ok(/color:\s*var\(--ink-2\)/.test(bodyOf(".tabs button")) && /background:\s*var\(--bg-hover\)/.test(bodyOf(".tabs button:hover")) && /border-radius:\s*999px/.test(bodyOf(".tab-n")), "a closed tab is readable, lifts on hover, and a count is a pill");
   ok(purple.length >= 5 && stray.length === 0, "purple is used only by the allowed selectors: " + stray.map((r) => r.sel).join(" | "));
   ok(!/\.btn-danger|--danger|\.fav-l|\.tile\.(c|l)\b/.test(css), "dead rules stay gone");
   ok(/\.vt-s:not\(\.caveat\)\s*\{\s*display:\s*none/.test(css) && !/\.vt-s\s*\{\s*display:\s*none/.test(css), "a tile's caveat is never hidden on a phone");

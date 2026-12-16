@@ -727,7 +727,14 @@ export function makeTabs(el, onChange) {
   roving(el, "[role=tab]", (t) => set(t.dataset.tab));
   return { set, get: () => tabs().find((t) => t.getAttribute("aria-selected") === "true")?.dataset.tab };
 }
-export const setTabCount = (tabEl, label, n) => { tabEl.textContent = n ? `${label} (${fmtNum(n)})` : label; };
+// A tab's label and, when there is something behind it, its count in a pill. The count is a
+// number CrawlR counted, written as text. The tab's name for a screen reader stays "Label (n)".
+export const setTabCount = (tabEl, label, n) => {
+  if (!n) { tabEl.textContent = label; tabEl.removeAttribute("aria-label"); return; }
+  const pill = Object.assign(document.createElement("span"), { className: "tab-n", textContent: fmtNum(n) });
+  tabEl.replaceChildren(document.createTextNode(label), pill);
+  tabEl.setAttribute("aria-label", `${label} (${fmtNum(n)})`);
+};
 
 // ---- "At a glance" brief --------------------------------------------------------------
 const BRIEF_WORD = { flag: "Check", ok: "Good", info: "Note" };
