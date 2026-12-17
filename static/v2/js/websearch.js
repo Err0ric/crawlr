@@ -24,6 +24,7 @@ export const WEB_MAX_ROWS = 20;
 export const WEB_NOT_THEIRS = "A search engine listed these pages for the name. CrawlR has not opened them, and a page that carries the name can be about someone else.";
 export const WEB_NOT_KEPT = "These rows are not saved with the case and are not in the export or the report.";
 export const WEB_BROKER = "people-search site, snippet not shown";
+export const WEB_ALSO = "also a candidate below";
 export const WEB_NARROW = "Many people share a name. Fill in a location, an employer or a keyword under the target and search again to narrow this.";
 
 const text = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max).trim() : "");
@@ -59,7 +60,9 @@ function handleOf(url) {
 }
 
 // The panel for a name case. phase: "idle" | "busy" | "done". used: searches made from this page.
-export function webPanel({ name = "", hasKey = false, phase = "idle", result = null, used = 0 } = {}) {
+// known: the accounts the directories returned for this name, as "site:handle" in lower case. A
+// result that is the page of one of them says so: two sources then point at the same account.
+export function webPanel({ name = "", hasKey = false, phase = "idle", result = null, used = 0, known = [] } = {}) {
   if (!name) return "";
   const left = Math.max(0, WEB_CAP - used);
   const head = h`<strong>Web search</strong>`;
@@ -75,8 +78,9 @@ export function webPanel({ name = "", hasKey = false, phase = "idle", result = n
   if (!result.results.length) return h`<div class="notice" role="note" id="webPanel">${raw(head)}<span>Brave Search answered and listed no page for ${asked}. That is one search engine, not the whole web.${result.sent.length ? " Clear a detail under the target and search again." : ""} ${raw(button)}</span></div>`;
   const rows = result.results.map((r) => {
     const at = handleOf(r.url);
+    const also = at && known.includes(`${at.site}:${at.handle}`.toLowerCase()) ? h` <span class="tag">${WEB_ALSO}</span>` : "";
     const pivot = at ? h` <button type="button" class="btn btn-sm ev-act" data-pivot="investigate" data-value="${at.handle}" data-pivot-type="username" data-via="${at.handle}" data-via-source="Web search" data-confirm-run="1" aria-label="Investigate this: ${at.handle}">Investigate this</button>` : "";
-    return h`<li data-web-row><span class="web-top">${raw(link(r.url, r.title || r.host, "", { kind: r.link_kind }))} <span class="tag">${r.host}</span>${raw(pivot)}</span>${raw(r.snippet ? h`<span class="web-snip muted small">${r.snippet}</span>` : r.broker ? h`<span class="web-snip dim small">${WEB_BROKER}</span>` : "")}</li>`;
+    return h`<li data-web-row><span class="web-top">${raw(link(r.url, r.title || r.host, "", { kind: r.link_kind }))} <span class="tag">${r.host}</span>${raw(also)}${raw(pivot)}</span>${raw(r.snippet ? h`<span class="web-snip muted small">${r.snippet}</span>` : r.broker ? h`<span class="web-snip dim small">${WEB_BROKER}</span>` : "")}</li>`;
   });
   return h`<div class="notice" role="note" id="webPanel">${raw(head)}<span>${plural(rows.length, "page")} for ${asked}, in the order Brave Search gave them.</span><ol class="web-rows">${raw(rows.join(""))}</ol><p class="muted small">${WEB_NOT_THEIRS} ${result.sent.length ? "" : `${WEB_NARROW} `}${WEB_NOT_KEPT} ${raw(button)}</p></div>`;
 }
