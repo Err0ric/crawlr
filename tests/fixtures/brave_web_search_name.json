@@ -1,0 +1,21 @@
+{
+  "_note": "Shape of Brave Search's web search answer for a name (api.search.brave.com/res/v1/web/search), written from its API reference. Every name, handle, address and number is invented.",
+  "type": "search",
+  "query": {"original": "\"Sam Example\"", "more_results_available": true},
+  "web": {"type": "search", "results": [
+    {"type": "search_result", "title": "Sam Example - Staff - Example <strong>Widgets</strong> Ltd", "url": "https://www.widgets.example/staff/sam-example#bio", "description": "<strong>Sam Example</strong> joined Example Widgets in 2019 &amp; leads the tools team. Call 555-0100 or +1 (303) 555-0199.", "thumbnail": {"src": "https://imgs.search.brave.com/abc"}, "profile": {"name": "Widgets", "img": "https://imgs.search.brave.com/fav"}, "age": "2 days ago"},
+    {"type": "search_result", "title": "samexample (Sam Example) · GitHub", "url": "https://github.com/samexample", "description": "samexample has 12 repositories available. Photo: https://cdn.example/pic.png"},
+    {"type": "search_result", "title": "Sam Example, age 41, Springfield", "url": "https://www.truepeoplesearch.com/find/person/abc123", "description": "Sam Example lives at 12 Invented Road, Springfield. Phone 555-0142. Relatives: Pat Example."},
+    {"type": "search_result", "title": "Sam Example", "url": "https://samexample.example/", "description": "The personal site of Sam Example."},
+    {"type": "search_result", "title": "A repeat", "url": "https://github.com/samexample#readme", "description": "the same page again"},
+    {"type": "search_result", "title": "plain http", "url": "http://old.example/sam", "description": "x"},
+    {"type": "search_result", "title": "an address in numbers", "url": "https://203.0.113.9/sam", "description": "x"},
+    {"type": "search_result", "title": "a sign-in part", "url": "https://sam:pw@login.example/", "description": "x"},
+    {"type": "search_result", "title": "a port", "url": "https://dev.example:8443/sam", "description": "x"},
+    {"type": "search_result", "title": "a script", "url": "javascript:alert(1)", "description": "x"},
+    {"type": "search_result", "title": "an adult site", "url": "https://www.pornhub.com/users/samexample", "description": "x"},
+    {"type": "search_result", "title": 7, "url": "https://news.example/2024/05/sam-example-wins", "description": null},
+    "not a result",
+    {"type": "search_result", "title": "no address"}
+  ]}
+}

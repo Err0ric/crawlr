@@ -37,6 +37,7 @@ node tests/js/absent.test.mjs
 node tests/js/sources.test.mjs
 node tests/js/dork.test.mjs
 node tests/js/social.test.mjs
+node tests/js/websearch.test.mjs
 node tests/js/exif.test.mjs
 node tests/js/geo.test.mjs
 node tests/js/recondomain.test.mjs

@@ -12,6 +12,7 @@ import { openModal, closeModal } from "./ui.js";
 import { pendingChecks, mergeChecks, linkCheckSource, checkPolicy, checkConfirmText } from "./links.js";
 import { makeLinkChecker } from "./linkcheck.js";
 import { readSocial, socialPanel, SOCIAL_CAP } from "./social.js";
+import { readWeb, webPanel, WEB_CAP } from "./websearch.js";
 import { nameCase, nameNotices, nameKnown, nameTierView, profileStatus, directoryText, readNameResult, readProfile, readProfiles, readQualifiers, scrubNames, QUALIFIERS, NAME_SOURCE, NAME_SOURCE_DESC, NAME_NOT_USABLE } from "./names.js";
 import { renderNameKnown, nameNoticesHtml, patchRow, makeLog, renderTiers, bindLedger, renderFacts, renderIdentityFacts, failedNotice, diffRuns, diffNotice, standaloneHtml, makeTabs, setTabCount, renderBrief, casePrint, renderVerdict, bindVerdict, identityHead, skeletonCards, addedFactsHtml, renderAnalysis, renderNext, trailHtml, activityBlocks, readingId, footprintHtml, diffCaptures, diffChoice, diffHint, DIFF_SAME } from "./workbench.js";
 import { investigateTiles, writeHistory, boundAvatarHash } from "./present.js";
@@ -196,6 +197,31 @@ async function runSocialSearch() {
   renderLedger();
   $("#socialPanel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
+// The web search of a name case (websearch.js). Outside state.collected for the same reason.
+const web = { name: "", phase: "idle", result: null, used: 0 };
+const webHtml = () => {
+  if (state.type !== "name" || state.nameInvalid || !state.target || state.running) return "";
+  if (web.name !== state.target) Object.assign(web, { name: state.target, phase: "idle", result: null });
+  return webPanel({ name: state.target, hasKey: !!getKey("brave"), phase: web.phase, result: web.result, used: web.used });
+};
+async function runWebSearch() {
+  const name = state.target, key = getKey("brave");
+  if (state.type !== "name" || state.nameInvalid || !name || !key || state.running || web.phase === "busy" || web.used >= WEB_CAP) return;
+  Object.assign(web, { name, phase: "busy", result: null, used: web.used + 1 });
+  renderLedger();
+  const failed = (error, auth = false) => ({ failed: true, error, auth, sent: [], results: [] });
+  let result;
+  try {
+    // The details as they stand in the boxes now, so one can be changed and the search made again.
+    result = readWeb(await post("/api/recon/web-search", { name, ...qualifiers() }, { "X-Brave-Key": key }), name) || failed("The answer could not be read.");
+  } catch (err) {
+    result = failed(String(err?.detail || err?.message || "The search failed.").slice(0, 200), err?.status === 401);
+  }
+  if (state.target !== name || state.type !== "name") { Object.assign(web, { name: "", phase: "idle", result: null }); return; }
+  Object.assign(web, { phase: "done", result });
+  renderLedger();
+  $("#webPanel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
 const checkKey = () => `crawlr_checked_${state.target}`;
 const checked = () => new Set(store.get(checkKey(), []));
 
@@ -282,7 +308,7 @@ function renderLedger(opts = {}) {
   const isName = state.type === "name" && !state.nameInvalid;
   // When the search answered but its directories did not, the name notice already names each one.
   const failedShown = failedSources().filter((f) => !(isName && f.key === "nameResult" && nameCase(state.collected, state.target).result));
-  $("#notices").innerHTML = (isName ? nameNoticesHtml(nameNotices(state.collected, state.target)) : "") + failedNotice(failedShown) + spellingNotice() + plusNotice() + adultNotice() + (diff ? diffNotice(diff, state.prev.ts) : "") + socialHtml();
+  $("#notices").innerHTML = (isName ? nameNoticesHtml(nameNotices(state.collected, state.target)) : "") + failedNotice(failedShown) + spellingNotice() + plusNotice() + adultNotice() + (diff ? diffNotice(diff, state.prev.ts) : "") + webHtml() + socialHtml();
   const nothing = state.running
     ? `<div class="empty"><h3>Collecting</h3><p>Findings appear here as each source answers.</p></div>`
     : state.nameInvalid ? h`<div class="empty"><h3>Not searched</h3><p>${state.nameInvalid} ${state.type === "phone" ? "Nothing was looked up." : state.type === "username" ? "No source was asked." : "No directory was asked."}</p>${raw(offersHtml(state.offers))}</div>`
@@ -844,6 +870,7 @@ document.addEventListener("click", (e) => {
   else if (b) openReport(b.dataset.openReport);
   if (e.target.closest('[data-retry-source="emailAccounts"]')) retryEmailAccounts();
   if (e.target.closest("[data-social-search]")) runSocialSearch();
+  if (e.target.closest("[data-web-search]")) runWebSearch();
   if (e.target.id === "deepDiveBtn") confirmDeepDive();
   if (e.target.id === "invAiRun") runAi();
   if (e.target.id === "invAiCopy") copyPrompt("/api/analyze/prompt", aiPayload());

@@ -1642,5 +1642,10 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 #imgOut .verdict .v { text-transform: none; font-size: var(--fs-3); }
 
 /* Social site search on a name case: rows of profile pages inside its notice. */
+.notice .web-rows { list-style: none; padding-left: 0; margin: var(--s-2) 0; }
+.notice .web-rows li { margin: 10px 0; display: grid; gap: 2px; }
+.notice .web-rows .web-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-weight: 600; }
+.notice .web-rows .web-top .tag, .notice .web-rows .web-top .btn { font-weight: 400; }
+.notice .web-rows .web-snip { overflow-wrap: anywhere; }
 .notice .social-rows { list-style: none; padding-left: 0; }
 .notice .social-rows li { margin: 6px 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }

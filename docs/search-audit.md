@@ -407,3 +407,22 @@ Known limits of PR 13:
 - Facebook is not searched: its profile addresses have no one shape to tell from its other pages.
 - The rows are gone on reload. That is the price of not storing them.
 
+## PR 14: a web search for a name
+
+Reported by Eric: a search of his own name returned a list of people and nothing about him, while the same name in a search engine is informative.
+
+Cause: a name case asked five directories of people (Wikidata, GitHub, ORCID, OpenAlex, Bluesky) and offered links that open a search engine in a new tab. Nothing searched the web. PR 13 added Brave Search, but held to six social sites and to profile addresses only.
+
+What changed:
+
+- `POST /api/recon/web-search` (`modules/web_search.py`): one request to Brave Search with the investigator's own key, for the exact name. The location, employer and keyword boxes of the name case, which until now only ranked candidates, go into the query as phrases of their own. Six calls a minute per visitor.
+- A "Web search" panel on a name case (`static/v2/js/websearch.js`): up to 20 pages in the engine's order, each with its title, host and snippet. A result that is a profile page on a known site offers "Investigate this" for its handle.
+- Limits kept from Eric's conditions for PR 13: on a click, behind the gate, own key, not saved, not exported, not given to the AI. Phone numbers are taken out of titles and snippets, and a people-search site keeps its link and loses its snippet, so the panel does not gather addresses and phone numbers about a person. Adult and dating hosts are left out.
+- New link kind `web_result`, which may be a homepage (a person's own site is one) and is never used for a finding.
+
+Still true after this:
+
+- A common name with no detail typed is still a mixed list. The panel says so and points at the three boxes.
+- Brave's index is smaller than Google's and it does not personalise, so results differ from a search made in a browser.
+- GitHub candidates still show a login only until "Show profile" is pressed.
+- Not run against Brave: no key was available. The tests replay an answer written from Brave's API reference.
