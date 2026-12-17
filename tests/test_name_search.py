@@ -43,6 +43,8 @@ MARA = fixture("mara_lindqvist")
 def _clean(monkeypatch):
     ns.clear_cache_for_tests()
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    # The recorded sets hold the search only. Tests of the profile reads turn them back on.
+    monkeypatch.setattr(ns, "PROFILE_READS_ANON", 0)
     yield
     ns.clear_cache_for_tests()
 
@@ -919,3 +921,118 @@ def test_a_boolean_operator_in_a_name_is_searched_as_a_word(monkeypatch):
     openalex = next(r for s, r in calls if s == "OpenAlex").url.params["search"]
     assert wikidata == "Or Cohen and haswbstatement:P31=Q5" and openalex == "Or Cohen and"
     assert ns.plain_query("Anna OR Maria NOT Sure") == "Anna or Maria not Sure" and ns.plain_query("Or Cohen") == "Or Cohen"
+
+
+# ---- GitHub accounts read with the search ---------------------------------------------------
+
+PROFILES = {
+    "mlindqvist-dev": {"login": "mlindqvist-dev", "name": "Mara Lindqvist", "bio": "Hydrology tools. ![me](https://cdn.example/a.png)", "location": "Leeds", "company": "@northgate"},
+    "maralindqvist": {"login": "maralindqvist", "name": "Someone Else", "bio": None, "location": None, "company": None},
+    "lindqvist-labs": {"login": "lindqvist-labs", "name": "", "bio": "a lab", "location": "", "company": ""},
+}
+
+
+def users(answers=PROFILES, status=None):
+    def override(source, request):
+        if source == "GitHub" and request.url.path.startswith("/users/"):
+            login = request.url.path.rsplit("/", 1)[1]
+            if status and login in status:
+                return httpx.Response(status[login], json={"message": "no"})
+            return httpx.Response(200, json=answers[login]) if login in answers else httpx.Response(404, json={"message": "Not Found"})
+        return None
+    return override
+
+
+def github_rows(out):
+    return {c["handle"]: c for c in out["candidates"] if c["source"] == "GitHub"}
+
+
+def test_the_first_github_accounts_are_read_so_their_rows_say_who_they_are(monkeypatch):
+    monkeypatch.setattr(ns, "PROFILE_READS_ANON", 3)
+    calls = []
+    replay(monkeypatch, MARA, calls, users())
+    rows = github_rows(search("Mara Lindqvist", location="Leeds"))
+    read = [r.url.path for s, r in calls if s == "GitHub" and r.url.path.startswith("/users/")]
+    # lindqvist-labs is an organisation in the recorded search, so it is not a row and is not read.
+    assert sorted(read) == ["/users/maralindqvist", "/users/mlindqvist-dev"]
+    mara = rows["mlindqvist-dev"]
+    assert mara["profile_read"] is True and mara["name"] == "Mara Lindqvist" and mara["location"] == "Leeds" and mara["affiliation"] == "@northgate"
+    assert mara["description"] == "Hydrology tools." and "cdn.example" not in json.dumps(mara)          # text only, no picture address
+    assert mara["name_match"] == "exact" and mara["qualifier_hits"] == ["location"]
+    # A profile under another name keeps the search's own word for the fit; the page says it does not match.
+    assert rows["maralindqvist"]["profile_read"] is True and rows["maralindqvist"]["name"] == "Someone Else" and rows["maralindqvist"]["name_match"] == "tokens"
+    assert set(mara) == CANDIDATE_KEYS | {"profile_read"}
+
+
+def test_how_many_are_read_depends_on_the_token(monkeypatch):
+    monkeypatch.setattr(ns, "PROFILE_READS_ANON", 1)
+    calls = []
+    replay(monkeypatch, MARA, calls, users())
+    rows = github_rows(search("Mara Lindqvist"))
+    assert sum(1 for s, r in calls if r.url.path.startswith("/users/")) == 1
+    assert sum(1 for c in rows.values() if c.get("profile_read")) == 1 and all("authorization" not in r.headers for _, r in calls)
+    ns.clear_cache_for_tests()
+    monkeypatch.setenv("GITHUB_TOKEN", "test-token")
+    more = []
+    replay(monkeypatch, MARA, more, users())
+    search("Mara Lindqvist")
+    reads = [r for s, r in more if r.url.path.startswith("/users/")]
+    assert len(reads) == 2 and all(r.headers["authorization"] == "Bearer test-token" for r in reads)
+    assert ns.PROFILE_READS == 8 and ns.PROFILE_READS_ANON == 1
+
+
+def test_a_profile_that_cannot_be_read_leaves_the_row_as_a_login_and_the_search_ok(monkeypatch):
+    monkeypatch.setattr(ns, "PROFILE_READS_ANON", 3)
+    replay(monkeypatch, MARA, None, users(status={"mlindqvist-dev": 403}, answers={**PROFILES, "maralindqvist": {"login": "another-account", "name": "X"}}))
+    out = search("Mara Lindqvist")
+    rows = github_rows(out)
+    assert out["sources"]["GitHub"]["state"] == "ok" and len(rows) == 2
+    assert all("profile_read" not in c and c["name"] == "" and set(c) == CANDIDATE_KEYS for c in rows.values())
+
+    def broken(source, request):
+        if request.url.path.startswith("/users/"):
+            raise httpx.ConnectError("no route")
+        return None
+    ns.clear_cache_for_tests()
+    replay(monkeypatch, MARA, None, broken)
+    assert search("Mara Lindqvist")["sources"]["GitHub"]["state"] == "ok"
+
+
+def test_reading_profiles_cannot_outlast_its_own_time(monkeypatch):
+    monkeypatch.setattr(ns, "PROFILE_READS_ANON", 3)
+    monkeypatch.setattr(ns, "PROFILE_TIMEOUT", 0.05)
+    real = ns._github_profiles
+
+    async def slow_get(self, url, **kw):
+        await asyncio.sleep(1)
+    replay(monkeypatch, MARA, None, users())
+
+    async def slowed(client, q, rows):
+        monkeypatch.setattr(type(client), "get", slow_get)
+        try:
+            await real(client, q, rows)
+        finally:
+            monkeypatch.undo()
+    monkeypatch.setattr(ns, "_github_profiles", slowed)
+    q = ns.Query("Mara Lindqvist")
+    rows = [{"handle": "mlindqvist-dev", "name": "", "name_match": "tokens", "qualifier_hits": []}]
+
+    async def go():
+        async with REAL_CLIENT(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={}))) as client:
+            await slowed(client, q, rows)
+    asyncio.run(go())
+    assert "profile_read" not in rows[0]
+
+
+def test_a_handle_typed_as_the_keyword_fits_its_account_and_is_read_first(monkeypatch):
+    monkeypatch.setattr(ns, "PROFILE_READS_ANON", 1)
+    calls = []
+    replay(monkeypatch, MARA, calls, users())
+    out = search("Mara Lindqvist", keyword="@MaraLindqvist")
+    rows = github_rows(out)
+    assert [r.url.path for s, r in calls if r.url.path.startswith("/users/")] == ["/users/maralindqvist"]
+    assert rows["maralindqvist"]["qualifier_hits"] == ["keyword"] and rows["mlindqvist-dev"]["qualifier_hits"] == []
+    github_order = [c["handle"] for c in out["candidates"] if c["source"] == "GitHub"]
+    assert github_order[0] == "maralindqvist"
+    q = ns.Query("Mara Lindqvist", keyword="mara")
+    assert q.qualifier_hits(handle="mara.bsky.social") == ["keyword"] and q.qualifier_hits(handle="maralindqvist") == [] and ns.Query("Mara Lindqvist").qualifier_hits(handle="mara") == []

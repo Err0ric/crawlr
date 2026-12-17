@@ -26,6 +26,8 @@ export const NEXT_STEP = "Pick the person you mean, then investigate their handl
 export const DIRECTORIES = ["Wikidata", "GitHub", "ORCID", "OpenAlex", "Bluesky"];
 export const QUALIFIERS = ["location", "employer", "keyword"];
 export const QUALIFIER_LABEL = { location: "Location", employer: "Employer or school", keyword: "Keyword" };
+// The label on the keyword box itself, which also takes a handle.
+export const KEYWORD_BOX = "Keyword or handle";
 export const QUALIFIER_HINT = "Optional. They rank the people found. They leave CrawlR only when you run the web search or open a search link.";
 export const MATCH_WORD = { exact: "exact name", tokens: "all name words", partial: "family name and initial", none: "name on profile does not match" };
 export const PATTERN_WORD = {
@@ -145,6 +147,12 @@ export function qualifierHits(qualifiers, ...fields) {
   const text = ` ${fold(fields.filter(Boolean).join(" \n "))} `;
   return QUALIFIERS.filter((k) => { const q = fold(qualifiers?.[k]); return !!q && text.includes(` ${q} `); });
 }
+// A handle typed as the keyword fits the account that has exactly that handle.
+export function keywordIsHandle(qualifiers, handle) {
+  const word = String(qualifiers?.keyword ?? "").trim().replace(/^@/, "").toLowerCase(), hd = String(handle ?? "").toLowerCase();
+  return !!word && !!hd && (hd === word || hd === `${word}.bsky.social`);
+}
+const withHandle = (hits, qualifiers, handle) => (!hits.includes("keyword") && keywordIsHandle(qualifiers, handle) ? QUALIFIERS.filter((k) => k === "keyword" || hits.includes(k)) : hits);
 
 // ---- reading what was stored ---------------------------------------------------------
 const ID = {
@@ -187,6 +195,8 @@ function readCandidate(c) {
     source: c.source, kind: KIND[c.source], name: line(c.name, 120), handle, url: sameUrl(c.url, built) ? built : "",
     description: line(stripImages(line(c.description, 2000)), 240), location: line(c.location, 120), affiliation: line(c.affiliation, 200),
     name_match: c.name_match, qualifier_hits: QUALIFIERS.filter((k) => Array.isArray(c.qualifier_hits) && c.qualifier_hits.includes(k)),
+    // The server read this GitHub account's profile with the search, so the row has its text.
+    ...(c.source === "GitHub" && c.profile_read === true ? { profile_read: true } : {}),
   };
 }
 // The name search answer, read defensively. Returns null when there is nothing usable, the three
@@ -275,14 +285,17 @@ export function nameCase(collected, target) {
   const name = result || typeof collected?.nameSearch === "string" || (read && read.error) ? line(String(target ?? ""), 200) : "";
   const fullHandles = (result?.handles || []).filter((x) => !SHORT_PATTERNS.has(x.pattern)).map((x) => x.value.toLowerCase());
   const people = (result?.candidates || []).map((c) => {
-    if (c.source !== "GitHub") return { ...c, profile: "" };
+    if (c.source !== "GitHub") return { ...c, profile: "", qualifier_hits: withHandle(c.qualifier_hits, qualifiers, c.handle) };
     const p = profiles[c.handle];
-    if (!p) return { ...c, profile: "none" };
+    // Read by the server with the search: the same row a "Show profile" click would give.
+    if (!p && c.profile_read) return { ...c, profile: "read", name_match: c.name ? matchName(result.name, [c.name], { handle: c.handle, fullHandles }) || "none" : c.name_match,
+      qualifier_hits: withHandle(qualifierHits(qualifiers, c.location, c.affiliation, c.description), qualifiers, c.handle) };
+    if (!p) return { ...c, profile: "none", qualifier_hits: withHandle(c.qualifier_hits, qualifiers, c.handle) };
     if (p.error || p.error_code) return { ...c, profile: "unknown", profile_error: p.error_code === "rate_limited" ? "GitHub rate limited the lookup" : "the lookup failed" };
     if (!p.found) return { ...c, profile: "gone" };
     return { ...c, profile: "read", name: p.name, description: p.bio, location: p.location, affiliation: p.company,
       name_match: p.name ? matchName(result.name, [p.name], { handle: c.handle, fullHandles }) || "none" : c.name_match,
-      qualifier_hits: qualifierHits(qualifiers, p.location, p.company, p.bio) };
+      qualifier_hits: withHandle(qualifierHits(qualifiers, p.location, p.company, p.bio), qualifiers, c.handle) };
   });
   const last = (r) => (r.name_match === "none" || r.profile === "gone" ? 1 : 0);
   people.sort((a, b) => last(a) - last(b));
