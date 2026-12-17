@@ -427,6 +427,14 @@ Still true after this:
 - GitHub candidates still show a login only until "Show profile" is pressed.
 - Not run against Brave: no key was available. The tests replay an answer written from Brave's API reference.
 
+## PR 15: name candidates that say who they are
+
+- GitHub's user search returns logins only, so GitHub rows of a name case were a bare login until "Show profile" was pressed. The search now reads the first accounts itself (8 with `GITHUB_TOKEN`, 3 without, 4 seconds for all of them) and the rows carry name, bio, location and company. A read that fails leaves the row as before, with its button. The anonymous number is small on purpose: the 60 requests an hour without a token are shared with every other GitHub lookup.
+- The keyword box takes a handle. An account with exactly that handle is marked "matches keyword", ranked first and read first.
+- A web search result that is the page of an account the directories also returned is tagged "also a candidate below".
+
+Still true: without `GITHUB_TOKEN` on the server only three GitHub rows are read. A token is free and raises that to eight and the hourly budget to 5,000.
+
 ## PR 16: the spelling a row was found under, on the tool card
 
 The Sherlock and Maigret cards list their first eight rows. A row found under another spelling than the one typed ("found as err0ric, not as typed") could sit past them and never show its note: on production the Docker Hub row did. Those rows are now listed first on the card. No change to what is searched or found.

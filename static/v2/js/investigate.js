@@ -202,7 +202,8 @@ const web = { name: "", phase: "idle", result: null, used: 0 };
 const webHtml = () => {
   if (state.type !== "name" || state.nameInvalid || !state.target || state.running) return "";
   if (web.name !== state.target) Object.assign(web, { name: state.target, phase: "idle", result: null });
-  return webPanel({ name: state.target, hasKey: !!getKey("brave"), phase: web.phase, result: web.result, used: web.used });
+  const known = nameCase(state.collected, state.target).people.filter((r) => r.kind === "account" && r.profile !== "gone").map((r) => `${r.source}:${r.handle}`.toLowerCase());
+  return webPanel({ name: state.target, hasKey: !!getKey("brave"), phase: web.phase, result: web.result, used: web.used, known });
 };
 async function runWebSearch() {
   const name = state.target, key = getKey("brave");

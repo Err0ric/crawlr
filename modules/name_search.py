@@ -9,8 +9,11 @@ Sources (all free, no key, no account, official JSON APIs; nothing is scraped):
   Wikidata   humans (instance of Q5) whose labels or aliases fit, with the English Wikipedia
              link when there is one. Two requests: a search, then labels for the hits.
   GitHub     accounts whose profile name fits (`fullname:` user search). One request. The
-             search API returns the login only, so these rows carry no name or bio. Honours
-             GITHUB_TOKEN. Anonymous search allows 10 requests a minute per IP.
+             search API returns the login only, so the first few accounts are then read one by
+             one (name, bio, location, company): 8 with GITHUB_TOKEN, 3 without, because the
+             anonymous budget of 60 requests an hour is shared with every other GitHub lookup.
+             A read that fails leaves the row as a login, and the page offers "Show profile".
+             Anonymous search allows 10 requests a minute per IP.
   ORCID      researcher records by given and family name. One request.
   OpenAlex   author records with their last known institution. One request. Without a key
              OpenAlex shares a small daily budget per IP; when it is spent the source is
@@ -63,6 +66,9 @@ PER_SOURCE = 8
 MAX_CANDIDATES = 30
 MAX_HANDLES = 12
 DESCRIPTION_MAX = 240
+PROFILE_READS = 8           # GitHub accounts read after the search, with GITHUB_TOKEN
+PROFILE_READS_ANON = 3      # and without one
+PROFILE_TIMEOUT = 4.0       # for all of them together; what is not read by then stays a login
 BLUESKY_FETCH = 25          # one request; most rows only mention the name and are dropped
 
 CACHE_TTL_OK = 24 * 3600
@@ -72,6 +78,7 @@ _cache: "OrderedDict[tuple, tuple[float, dict]]" = OrderedDict()   # key -> (exp
 
 USER_AGENT = "CrawlR/1.0 (+https://crawlr.lol)"
 GITHUB_URL = "https://api.github.com/search/users"
+GITHUB_USER_URL = "https://api.github.com/users/"
 WIKIDATA_URL = "https://www.wikidata.org/w/api.php"
 ORCID_URL = "https://pub.orcid.org/v3.0/expanded-search/"
 OPENALEX_URL = "https://api.openalex.org/authors"
@@ -270,9 +277,14 @@ class Query:
             best = "tokens"
         return best
 
-    def qualifier_hits(self, *fields: str) -> list[str]:
+    def qualifier_hits(self, *fields: str, handle: str = "") -> list[str]:
         text = fold(" \n ".join(f for f in fields if f))
-        return [k for k in QUALIFIERS if k in self._qualifier_rx and self._qualifier_rx[k].search(text)]
+        hits = [k for k in QUALIFIERS if k in self._qualifier_rx and self._qualifier_rx[k].search(text)]
+        # A handle typed as the keyword fits the account that has exactly that handle.
+        word = self.qualifiers["keyword"].lstrip("@").casefold()
+        if "keyword" not in hits and word and handle and handle.casefold() in (word, f"{word}.bsky.social"):
+            hits.append("keyword")
+        return hits
 
 
 # ---- shared pieces ------------------------------------------------------------------
@@ -295,7 +307,7 @@ def _candidate(q: Query, *, source: str, kind: str, name: str, handle: str, url:
         "source": source, "kind": kind, "name": _text(name, 120), "handle": handle, "url": url,
         "description": description, "location": location, "affiliation": affiliation,
         "name_match": match,
-        "qualifier_hits": q.qualifier_hits(location, affiliation, description),
+        "qualifier_hits": q.qualifier_hits(location, affiliation, description, handle=handle),
     }
 
 
@@ -410,7 +422,37 @@ async def _github(client: httpx.AsyncClient, q: Query) -> tuple[list[dict], int 
         # says "tokens" because the exact spelling cannot be confirmed without more requests.
         out.append(_candidate(q, source="GitHub", kind="account", name="", handle=login,
                               url=f"https://github.com/{login}", match=match))
+    await _github_profiles(client, q, out)
     return out, _int(data.get("total_count"))
+
+
+async def _github_profiles(client: httpx.AsyncClient, q: Query, rows: list[dict]) -> None:
+    """Read the first few accounts so their rows say who they are: name, bio, location and
+    company, as text. Never raises and never fails the search: a row that could not be read
+    stays as the login alone. An account whose keyword fits its login is read first."""
+    limit = PROFILE_READS if os.getenv("GITHUB_TOKEN") else PROFILE_READS_ANON
+    first = sorted(rows, key=lambda c: "keyword" not in c["qualifier_hits"])[:max(0, limit)]
+
+    async def one(c: dict) -> None:
+        try:
+            resp = await client.get(GITHUB_USER_URL + c["handle"], headers={"User-Agent": USER_AGENT, **_github_headers()})
+            data = resp.json() if resp.status_code == 200 else None
+        except Exception:  # noqa: BLE001 - a profile that could not be read is not an error of the search
+            return
+        if not isinstance(data, dict) or str(data.get("login") or "").casefold() != c["handle"].casefold():
+            return
+        name = _text(data.get("name"), 120)
+        bio = _text(strip_images(data.get("bio") if isinstance(data.get("bio"), str) else ""), DESCRIPTION_MAX)
+        location, company = _text(data.get("location"), 120), _text(data.get("company"), 200)
+        fit = q.match([name], c["handle"]) if name else None
+        c.update(name=name, description=bio, location=location, affiliation=company, profile_read=True,
+                 name_match=fit or c["name_match"],
+                 qualifier_hits=q.qualifier_hits(location, company, bio, handle=c["handle"]))
+
+    try:
+        await asyncio.wait_for(asyncio.gather(*(one(c) for c in first)), PROFILE_TIMEOUT)
+    except Exception:  # noqa: BLE001 - out of time: the rows read so far keep what they got
+        return
 
 
 async def _orcid(client: httpx.AsyncClient, q: Query) -> tuple[list[dict], int | None]:

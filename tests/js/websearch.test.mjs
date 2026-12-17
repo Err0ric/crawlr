@@ -78,6 +78,9 @@ const good = answer([
   ok(!/<img|<script|onerror=|style=/.test(done), "no picture, no script, no inline style");
   ok(/4 pages for the exact name, in the order/.test(done), "the count and what was asked");
 
+  const also = panel({ phase: "done", result: W.readWeb(good, NAME), known: ["github:samexample", "github:someone-else"] });
+  ok((also.match(new RegExp(W.WEB_ALSO, "g")) || []).length === 1 && !done.includes(W.WEB_ALSO), "a result that is the page of a candidate account says so, and only that one");
+  ok(/const known = nameCase\(state\.collected, state\.target\)\.people\.filter\(\(r\) => r\.kind === "account" && r\.profile !== "gone"\)/.test(read("../../static/v2/js/investigate.js")), "the page passes the accounts the directories returned");
   const narrowed = panel({ phase: "done", result: W.readWeb({ ...good, sent: ["location", "keyword"] }, NAME) });
   ok(/for the exact name with your location and keyword/.test(narrowed) && !narrowed.includes(W.WEB_NARROW), "it says which details went, and stops nudging");
   const none = panel({ phase: "done", result: W.readWeb(answer([], { sent: ["employer"] }), NAME) });

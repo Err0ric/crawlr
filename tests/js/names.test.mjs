@@ -594,5 +594,42 @@ for (const [raw, clean] of TEXT.strip_images) ok(N.stripImages(raw) === clean, `
   ok(app.includes('const TERMS_KEY = "crawlr_terms_v3";') && !app.includes("crawlr_terms_v1") && !app.includes("crawlr_terms_v2") && (app.match(/TERMS_KEY/g) || []).length === 3, "and its stored key was bumped, so people who accepted the old text see it again");
 }
 
+// ---- GitHub rows the server read with the search, and a handle typed as the keyword -------------
+{
+  const c = kase("qualifiers");
+  const gh = c.collected.nameResult.candidates.find((x) => x.handle === "danawhitfield");
+  Object.assign(gh, { name: "Dana Whitfield", description: "Hydrology maps", location: "Leeds", affiliation: "Northgate University", profile_read: true });
+  const other = c.collected.nameResult.candidates.find((x) => x.handle === "dwhitfield-maps");
+  Object.assign(other, { name: "Somebody Else", profile_read: true });
+  const people = N.nameCase(c.collected, c.target).people;
+  const read = people.find((r) => r.handle === "danawhitfield"), off = people.find((r) => r.handle === "dwhitfield-maps");
+  ok(read.profile === "read" && read.name_match === "exact" && read.qualifier_hits.join() === "location,employer,keyword", "a row the server read is a read profile, matched against the details here");
+  ok(off.profile === "read" && off.name_match === "none" && people.indexOf(off) === people.length - 1, "a read profile under another name does not match, and goes last");
+  const items = tierOf(ev(c), "people");
+  const row = items.find((i) => i.key === "cand:github:danawhitfield");
+  ok(row.what === "Dana Whitfield" && !row.fetch && /@danawhitfield · Hydrology maps · Leeds · Northgate University · exact name/.test(row.meta) && !/login only/.test(row.meta), "the row says who the account is and offers no Show profile");
+  ok(row.action && row.action.value === "danawhitfield", "and its handle can be investigated");
+
+  // profile_read is taken from a GitHub row only, and only as true.
+  const fake = kase("qualifiers");
+  fake.collected.nameResult.candidates.find((x) => x.source === "ORCID").profile_read = true;
+  fake.collected.nameResult.candidates.find((x) => x.handle === "danawhitfield").profile_read = "yes";
+  const r = N.readNameResult(fake.collected.nameResult);
+  ok(r.candidates.every((x) => !("profile_read" in x)), "no other row, and no other value, is a read profile");
+  // A click's answer still wins over what the search carried.
+  const both = kase("qualifiers");
+  Object.assign(both.collected.nameResult.candidates.find((x) => x.handle === "danawhitfield"), { name: "Old Name", profile_read: true });
+  both.collected.nameProfiles = { danawhitfield: { found: false } };
+  ok(N.nameCase(both.collected, both.target).people.find((x) => x.handle === "danawhitfield").profile === "gone", "a later Show profile answer replaces it");
+
+  ok(N.keywordIsHandle({ keyword: "@DanaWhitfield" }, "danawhitfield") && N.keywordIsHandle({ keyword: "danaw" }, "danaw.bsky.social") && !N.keywordIsHandle({ keyword: "dana" }, "danawhitfield") && !N.keywordIsHandle({ keyword: "" }, "x") && !N.keywordIsHandle({}, "x") && !N.keywordIsHandle({ keyword: "x" }, ""), "a keyword is a handle only when it is exactly the handle");
+  const k = kase("qualifiers");
+  k.collected.nameQualifiers = { keyword: "dwhitfield-maps" };
+  const hit = N.nameCase(k.collected, k.target).people;
+  ok(hit.find((x) => x.handle === "dwhitfield-maps").qualifier_hits.join() === "keyword" && !hit.find((x) => x.handle === "danawhitfield").qualifier_hits.includes("keyword"), "a handle typed as the keyword marks its own account and no other");
+  ok(/matches keyword/.test(tierOf(ev(k), "people").find((i) => i.key === "cand:github:dwhitfield-maps").meta), "and the row says so");
+  ok(N.KEYWORD_BOX === "Keyword or handle" && fs.readFileSync(new URL(J + "../index.html", import.meta.url), "utf8").includes(`<label for="qKeyword">${N.KEYWORD_BOX}</label>`) && N.QUALIFIER_LABEL.keyword === "Keyword", "the box says it takes a handle");
+}
+
 console.log(bad ? `${bad} of ${n} name checks failed` : `${n}/${n} name checks passed`);
 process.exit(bad ? 1 : 0);
