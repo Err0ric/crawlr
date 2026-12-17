@@ -63,6 +63,7 @@ Type a username, email, domain, IP, ASN, phone number or hash. CrawlR detects th
 | Hash lookup | CIRCL, AlienVault OTX, and MalwareBazaar and ThreatFox when the server has an abuse.ch key. Recognises the EICAR test file. Community tags are kept apart from malware families | None (optional server `ABUSECH_AUTH_KEY`) |
 | Phone lookup | What a number is, with no key: whether it is valid, how it is written, its country, line type, time offset, and where and to whom its number range was assigned (libphonenumber, offline). For United States and Canadian numbers, the rate centre and first assignee of the block from Local Calling Guide, which is asked for the area code and exchange only. Flags for premium-rate, VoIP, personal, fiction and invalid ranges, short codes and emergency numbers. A number typed without a country code is read as the country picked in the Country select. Search links to search engines and free spam-report sites. It never says who uses a number, and links to no data broker | None. An optional NumLookup key adds the current carrier |
 | Hunter.io | Email addresses and patterns for a domain | Your key |
+| Web search for a name | Pages the web holds for a name, through Brave Search: the exact name with any location, employer or keyword you typed, as one request. Address, title and snippet as text; a people-search site loses its snippet and phone numbers are taken out. On a click, not saved with the case | Your key |
 | Social site search | Public profile pages on Instagram, X, TikTok, YouTube, Reddit and LinkedIn for a name, through Brave Search. On a click, links only, not saved with the case | Your key |
 | At a glance | A short written brief built from rules, with no AI. For a username or an email it says what was found and the one thing to check first; what could not be asked and who else uses the handle are said once, in What the evidence says | None |
 | AI analysis and deep dive | Investigation report: identity, accounts, exposure, next moves. Runs only when you ask, and shows what it costs first | Free tier, your key, or no key at all (copy the prompt into an assistant you already use) |
@@ -99,7 +100,7 @@ Every non-AI source runs with no key, and every case gets a written "At a glance
 
 | | Free | With your key |
 |---|---|---|
-| OSINT and recon sources | All keyless sources | Same, plus Hunter, Shodan and the social site search (Brave Search) |
+| OSINT and recon sources | All keyless sources | Same, plus Hunter, Shodan, and the web search and social site search of a name (Brave Search) |
 | AI analysis | 5 per day | Unlimited |
 | Deep dive | 1 per day | Unlimited |
 | AI provider | Gemini Flash | Claude or Gemini |
@@ -140,6 +141,7 @@ node tests/js/absent.test.mjs
 node tests/js/sources.test.mjs
 node tests/js/dork.test.mjs
 node tests/js/social.test.mjs
+node tests/js/websearch.test.mjs
 node tests/js/modes.test.mjs
 node tests/js/names.test.mjs
 node tests/js/design.test.mjs

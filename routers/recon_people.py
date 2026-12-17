@@ -9,6 +9,7 @@ from modules.email_accounts import run_email_accounts
 from modules.github_activity import run_github_activity
 from modules.name_search import run_name_search
 from modules.social_search import run_social_search
+from modules.web_search import run_web_search
 from modules.post_activity import SITES as POST_ACTIVITY_SITES, default_instance, mastodon_instances, run_post_activity
 
 router = APIRouter()
@@ -47,14 +48,34 @@ class SocialSearchRequest(BaseModel):
     name: str = Field(max_length=200)
 
 
+class WebSearchRequest(BaseModel):
+    name: str = Field(max_length=200)
+    # What the investigator knows about the person. Each goes into the query as a phrase.
+    location: str = Field(default="", max_length=80)
+    employer: str = Field(default="", max_length=80)
+    keyword: str = Field(default="", max_length=80)
+
+
+def _brave_key(value: str) -> str:
+    key = value.strip()
+    if not key or not key.isascii() or any(ch.isspace() for ch in key):
+        raise HTTPException(status_code=401, detail="A Brave Search API key is required. Add one in Settings.")
+    return key
+
+
+@router.post("/web-search")
+async def web_search(req: WebSearchRequest, x_brave_key: str = Header(..., max_length=200)):
+    """Pages the web holds for a name, through Brave Search with the caller's own key: one
+    request to one fixed host. Nothing is cached, stored or logged."""
+    key = _brave_key(x_brave_key)
+    return await run_web_search(validate.person_name(req.name), key, req.location, req.employer, req.keyword)
+
+
 @router.post("/social-search")
 async def social_search(req: SocialSearchRequest, x_brave_key: str = Header(..., max_length=200)):
     """Profile pages on six social sites for a name, through Brave Search with the caller's own
     key: six requests to one fixed host. Nothing is cached, stored or logged."""
-    key = x_brave_key.strip()
-    if not key or not key.isascii() or any(ch.isspace() for ch in key):
-        raise HTTPException(status_code=401, detail="A Brave Search API key is required. Add one in Settings.")
-    return await run_social_search(validate.person_name(req.name), key)
+    return await run_social_search(validate.person_name(req.name), _brave_key(x_brave_key))
 
 
 @router.post("/email-accounts")

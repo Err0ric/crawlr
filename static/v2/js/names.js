@@ -26,7 +26,7 @@ export const NEXT_STEP = "Pick the person you mean, then investigate their handl
 export const DIRECTORIES = ["Wikidata", "GitHub", "ORCID", "OpenAlex", "Bluesky"];
 export const QUALIFIERS = ["location", "employer", "keyword"];
 export const QUALIFIER_LABEL = { location: "Location", employer: "Employer or school", keyword: "Keyword" };
-export const QUALIFIER_HINT = "Optional. Used to rank the people found, not to search for them.";
+export const QUALIFIER_HINT = "Optional. They rank the people found. They leave CrawlR only when you run the web search or open a search link.";
 export const MATCH_WORD = { exact: "exact name", tokens: "all name words", partial: "family name and initial", none: "name on profile does not match" };
 export const PATTERN_WORD = {
   name: "the name as one word",

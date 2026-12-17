@@ -19,6 +19,10 @@
 //                         holds (the image metadata reader, the coordinate converter). It carries
 //                         the coordinate on purpose: a coordinate is not a username or an email.
 //                         Built only by mapLink below, and never used for a finding, a fact or a lead.
+//   web_result            a page a search engine listed for a name (websearch.js). CrawlR has not
+//                         opened it and it proves nothing about anyone, so it is never used for a
+//                         finding, a fact or a lead. It may be a homepage: a person's own site is
+//                         one. Built only by webResultLink below.
 //   none                  no usable public URL. Rendered as plain text, never as an anchor.
 //
 // An item's link: { url, link_kind, hint?, link_label?, more? }
@@ -27,7 +31,7 @@
 //   more        one further evidence link: { url, label, link_kind: "evidence" }
 //   hint        how to check by hand, for a row that has no public URL
 
-export const LINK_KINDS = ["verified_profile", "templated_unverified", "evidence", "search", "map", "none"];
+export const LINK_KINDS = ["verified_profile", "templated_unverified", "evidence", "search", "map", "web_result", "none"];
 export const UNVERIFIED_TEXT = "unverified URL";
 
 const lc = (s) => String(s ?? "").trim().toLowerCase();
@@ -225,6 +229,24 @@ export function mapLink(lat, lon) {
   if (typeof lat !== "number" || typeof lon !== "number" || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   const la = lat.toFixed(6), lo = lon.toFixed(6);
   return { url: `https://www.openstreetmap.org/?mlat=${la}&mlon=${lo}#map=15/${la}/${lo}`, link_kind: "map", label: "Open in OpenStreetMap", host: "openstreetmap.org" };
+}
+
+// ---- a page a search engine listed -----------------------------------------------------------
+// The one way a web search result becomes a link: https, a named host (not an address in
+// numbers), no sign-in part, no port, and no fragment. `secrets` is the name searched: a result
+// whose query string carries it is a search page about the name, not a page, and is dropped.
+// Returns null for anything else.
+export const MAX_RESULT_URL = 500;
+export function webResultLink(url, { secrets = [] } = {}) {
+  if (typeof url !== "string" || url.length > MAX_RESULT_URL || /\s/.test(url.trim())) return null;
+  const x = parseUrl(url);
+  if (!x || x.protocol !== "https:" || x.username || x.password || x.port) return null;
+  const host = x.hostname.toLowerCase();
+  if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/.test(host)) return null;
+  const q = decode(x.search.replace(/\+/g, " ")).toLowerCase();
+  if (q && [].concat(secrets).map(lc).filter(Boolean).some((s) => q.includes(s))) return null;
+  x.hash = "";
+  return { url: x.href, link_kind: "web_result", host: host.replace(/^www\./, "") };
 }
 
 // ---- link check ----------------------------------------------------------------------------
