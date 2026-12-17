@@ -41,7 +41,10 @@ function accountCard(title, data, checks, limit = 8) {
   const all = (data?.results || []).filter((r) => !isAdultRow(r));
   const ok = all.filter((r) => r.confidence !== "false_positive");
   const verified = ok.filter((r) => r.verified);
-  const rows = ok.slice(0, limit).map((r) => li(h`${raw(profileLink(r.site || r.name, r.url, r.verified ? "verified_profile" : "templated_unverified", data?.username, checks))}${r.verified ? raw(' <span class="tag">profile read</span>') : ""}${r.profile?.name ? h` ${r.profile.name}` : ""}${askedAsText(r.searched_as) ? raw(h` <span class="muted small" data-asked-as>${askedAsText(r.searched_as)}</span>`) : ""}`));
+  // A row found under another spelling than the one typed is listed first: the card shows only
+  // its first rows, and that note is the one thing here the investigator could not have guessed.
+  const listed = [...ok.filter((r) => askedAsText(r.searched_as)), ...ok.filter((r) => !askedAsText(r.searched_as))];
+  const rows = listed.slice(0, limit).map((r) => li(h`${raw(profileLink(r.site || r.name, r.url, r.verified ? "verified_profile" : "templated_unverified", data?.username, checks))}${r.verified ? raw(' <span class="tag">profile read</span>') : ""}${r.profile?.name ? h` ${r.profile.name}` : ""}${askedAsText(r.searched_as) ? raw(h` <span class="muted small" data-asked-as>${askedAsText(r.searched_as)}</span>`) : ""}`));
   const badge = (verified.length ? tag(`${fmtNum(verified.length)} read`) + " " : "") + tag(`${fmtNum(ok.length - verified.length)} unverified`) + (all.length - ok.length ? " " + tag(`${fmtNum(all.length - ok.length)} noisy`) : "");
   // The tool's own count of sites it never reached. Those are unknown, whatever else was found.
   const gap = typeof data?.unreached_percent === "number" && data.unreached_percent > 0 && data.unreached_percent <= 100 ? Math.round(data.unreached_percent) : 0;

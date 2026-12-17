@@ -86,6 +86,9 @@ for (const [what, re] of [
   if (!/askedAsText\(r\.searched_as\) \? raw\(h` <span class="muted small" data-asked-as>\$\{askedAsText\(r\.searched_as\)\}<\/span>`\)/.test(ren)) fail("the account card does not show the spelling, escaped");
   // Drawn, not read from the source: the span is a tag on the page and the spelling is text in it.
   { const R = await import("../../static/v2/js/renderers.js"); const html = String(R.sourceCards.sherlock({ username: "JDoe", total: 1, results: [{ site: "Docker Hub", url: "https://hub.docker.com/u/jdoe/", confidence: "normal", searched_as: "jdoe" }] }) ?? ""); if ((!html.includes('<span class="muted small" data-asked-as>found as jdoe, not as typed</span>') || html.includes("&lt;span"))) fail("the spelling span is drawn as text, not as a tag"); }
+  { const R = await import("../../static/v2/js/renderers.js"); const many = Array.from({ length: 12 }, (_, i) => ({ site: `Site ${i}`, url: `https://s${i}.example/u/JDoe`, confidence: "normal" })); const html = String(R.sourceCards.sherlock({ username: "JDoe", total: 13, results: [...many, { site: "Docker Hub", url: "https://hub.docker.com/u/jdoe/", confidence: "normal", searched_as: "jdoe" }] }, {}));
+    if (!/data-asked-as>found as jdoe, not as typed</.test(html)) fail("a row found under another spelling is past the card's first rows and not shown");
+    if (html.indexOf("Docker Hub") > html.indexOf("Site 0")) fail("the row found under another spelling is not listed first"); }
 }
 
 console.log(wrong ? `${wrong} failed` : "outside sources: the harvest card and the crt.sh failure lines pass");

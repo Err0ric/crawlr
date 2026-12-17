@@ -426,3 +426,7 @@ Still true after this:
 - Brave's index is smaller than Google's and it does not personalise, so results differ from a search made in a browser.
 - GitHub candidates still show a login only until "Show profile" is pressed.
 - Not run against Brave: no key was available. The tests replay an answer written from Brave's API reference.
+
+## PR 16: the spelling a row was found under, on the tool card
+
+The Sherlock and Maigret cards list their first eight rows. A row found under another spelling than the one typed ("found as err0ric, not as typed") could sit past them and never show its note: on production the Docker Hub row did. Those rows are now listed first on the card. No change to what is searched or found.
