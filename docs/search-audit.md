@@ -435,3 +435,6 @@ Still true after this:
 
 Still true: without `GITHUB_TOKEN` on the server only three GitHub rows are read. A token is free and raises that to eight and the hourly budget to 5,000.
 
+## PR 16: the spelling a row was found under, on the tool card
+
+The Sherlock and Maigret cards list their first eight rows. A row found under another spelling than the one typed ("found as err0ric, not as typed") could sit past them and never show its note: on production the Docker Hub row did. Those rows are now listed first on the card. No change to what is searched or found.
