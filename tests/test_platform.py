@@ -15,7 +15,7 @@ def c():
         yield client
 
 
-@pytest.mark.parametrize("path", ["/", "/api/health", "/robots.txt", "/sitemap.xml"])
+@pytest.mark.parametrize("path", ["/", "/api/health", "/robots.txt", "/sitemap.xml", "/privacy", "/.well-known/security.txt", "/favicon.ico"])
 def test_head_is_allowed(c, path):
     r = c.head(path)
     assert r.status_code == 200 and r.text == ""
@@ -450,3 +450,45 @@ def test_no_adult_platforms_were_added():
     hosts = {adult_check._site(r["url"]) for r in pc.RULES}
     assert not (hosts & adult_check.HOSTS) and "onlyfans.com" in adult_check.HOSTS
     assert [r["name"] for r in pc.RULES] == ["Facebook", "Instagram", "X", "Threads", "TikTok", "LinkedIn"]
+
+
+def test_privacy_page(c):
+    r = c.get("/privacy")
+    fp = asset_fingerprint()
+    assert r.status_code == 200 and "text/html" in r.headers["content-type"]
+    assert "<h1>Privacy</h1>" in r.text and '<link rel="canonical" href="https://crawlr.lol/privacy">' in r.text
+    assert f"/assets/{fp}/css/app.css" in r.text and "/static/v2/" not in r.text and "{{SITE_URL}}" not in r.text
+    assert r.headers["cache-control"] == "no-cache" and r.headers["content-security-policy"] == CSP
+    assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>\s*\S", r.text), "inline script found"
+    assert "<loc>https://crawlr.lol/privacy</loc>" in c.get("/sitemap.xml").text
+    assert 'href="/privacy"' in c.get("/").text
+
+
+def test_not_found_is_a_page_for_people_and_json_for_machines(c):
+    page = c.get("/no-such-page", headers={"accept": "text/html,application/xhtml+xml"})
+    assert page.status_code == 404 and "text/html" in page.headers["content-type"]
+    assert "Page not found" in page.text and 'name="robots" content="noindex"' in page.text
+    assert c.get("/no-such-page").json() == {"detail": "Not Found"}          # no Accept: text/html
+    api = c.get("/api/no-such-endpoint", headers={"accept": "text/html"})
+    assert api.status_code == 404 and api.json() == {"detail": "Not Found"}
+    # typed API errors keep their status and body
+    assert c.post("/api/hash/hash", json={"hash": "nope"}).status_code == 400
+
+
+def test_security_txt(c):
+    r = c.get("/.well-known/security.txt")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
+    fields = dict(line.split(": ", 1) for line in r.text.strip().splitlines())
+    assert fields["Contact"] == "https://github.com/Err0ric/crawlr/security/advisories/new"
+    assert fields["Canonical"] == "https://crawlr.lol/.well-known/security.txt"
+    expires = time.strptime(fields["Expires"], "%Y-%m-%dT%H:%M:%SZ")
+    assert 170 * 86400 < time.mktime(expires) - time.mktime(time.gmtime()) < 181 * 86400
+
+
+def test_icons(c):
+    ico = c.get("/favicon.ico")
+    assert ico.status_code == 200 and ico.headers["content-type"] == "image/x-icon" and ico.content[:4] == b"\x00\x00\x01\x00"
+    touch = c.get("/static/apple-touch-icon.png")
+    assert touch.status_code == 200 and touch.headers["content-type"] == "image/png"
+    html = c.get("/").text
+    assert 'rel="apple-touch-icon" href="/static/apple-touch-icon.png"' in html and 'href="/static/favicon.svg"' in html
