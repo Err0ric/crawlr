@@ -59,7 +59,8 @@ CI (`.github/workflows/ci.yml`) runs the same on Python 3.11. Use 3.11 locally t
 
 | Path | Holds |
 |---|---|
-| `main.py` | FastAPI app, middleware, router mounts, `/`, fingerprinted `/assets`, `robots.txt`, `sitemap.xml`, `/api/quota`, `/api/health` |
+| `main.py` | FastAPI app, middleware, router mounts, `/`, `/privacy`, the HTML 404, fingerprinted `/assets`, `robots.txt`, `sitemap.xml`, `/.well-known/security.txt`, `/api/quota`, `/api/health` |
+| `pages/` | Standalone HTML pages served by `main.py` (privacy, not found). They use `static/v2/css/app.css` and load `js/page.js` only |
 | `routers/` | HTTP endpoints, one file per area (recon, infra, analyze, hash, email, phone) |
 | `modules/` | One data source or tool per file (sherlock, maigret, dns, whois, ssl, ...) |
 | `core/` | Shared helpers: outbound request guard, input validation, error mapping, the AI call path, house AI key and quotas, logging, subprocess limits |

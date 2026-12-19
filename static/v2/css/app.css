@@ -1663,3 +1663,18 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .notice .web-rows .web-snip { overflow-wrap: anywhere; }
 .notice .social-rows { list-style: none; padding-left: 0; }
 .notice .social-rows li { margin: 6px 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+
+/* ---- standalone pages (pages/privacy.html, pages/404.html) ------------------------------
+   Prose on the page grid: one readable column, the same tokens as the app. */
+.doc { --edge: max(var(--gutter), calc((100% - var(--page-w)) / 2)); padding: var(--s-6) var(--edge) var(--s-7); }
+.doc > * { max-width: 68ch; }
+.doc h1 { margin-bottom: var(--s-3); }
+.doc h2 { font-size: var(--fs-3); margin: var(--s-6) 0 var(--s-2); }
+.doc p, .doc li { color: var(--ink-2); }
+.doc p + p { margin-top: var(--s-3); }
+.doc ul { margin: var(--s-2) 0 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
+.doc .doc-lede { color: var(--ink-3); font-size: var(--fs-3); }
+.doc .doc-meta { color: var(--ink-3); font-size: var(--fs-1); margin-top: var(--s-6); }
+.doc .btn { margin-top: var(--s-5); }
+.landing-links { display: flex; gap: var(--s-4); margin-top: var(--s-5); font-size: var(--fs-1); }
+.landing-links a { color: var(--ink-3); }

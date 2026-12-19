@@ -336,6 +336,7 @@ function openSettings() {
         <h3 class="set-h">Responsible use</h3>
         <p class="set-p">What CrawlR is for, what it must not be used for, and what it does and does not record.</p>
         <button class="btn btn-sm" type="button" data-open-use>Read the acceptable-use statement</button>
+        <p class="set-p"><a href="/privacy">Privacy: what is kept and what leaves the server</a></p>
       </section>`,
   });
   roving(el, "[role=radio]", (b) => b.click());

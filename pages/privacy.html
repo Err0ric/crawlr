@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy: CrawlR</title>
+<meta name="description" content="What CrawlR keeps, what it sends to other services when you run a lookup, and how to reach the maintainer.">
+<link rel="canonical" href="{{SITE_URL}}/privacy">
+<meta name="theme-color" content="#16151f" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f7f6fb" media="(prefers-color-scheme: light)">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/v2/css/app.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+
+<header class="topbar">
+  <a class="brand" href="/" aria-label="CrawlR home">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>
+    <span>Crawl<span class="r">R</span></span>
+  </a>
+  <div class="grow"></div>
+  <div class="right"><a class="btn btn-ghost btn-sm" href="/">Open CrawlR</a></div>
+</header>
+
+<main class="doc" id="content" tabindex="-1">
+  <h1>Privacy</h1>
+  <p class="doc-lede">What CrawlR keeps, what leaves the server when you run a lookup, and how to reach the person who runs it.</p>
+
+  <h2>The short version</h2>
+  <ul>
+    <li>No accounts, no analytics, no advertising and no tracking.</li>
+    <li>Your cases, notes and keys stay in your browser.</li>
+    <li>The server has no database and does not write the targets you look up to its logs.</li>
+    <li>A lookup sends the target to the public sources that answer it. That is how the tool works.</li>
+  </ul>
+
+  <h2>What stays in your browser</h2>
+  <p>Investigation history, notes, the purpose line of a case, your theme and any API keys you add are kept in this browser's storage and nowhere else. Exports (Markdown, HTML, print to PDF and a JSON case file) are built in the browser. A case file you open is read in the browser and never uploaded. The image metadata tool reads the file in your browser: the file is not uploaded.</p>
+  <p>Clear saved cases from History. Clearing this site's data in your browser removes everything CrawlR has stored for you.</p>
+
+  <h2>What the server keeps</h2>
+  <p>Nothing permanent. Short-lived caches held in memory (AI answers, public profile details, and for 30 minutes the profile text a username run returned) are lost when the server restarts. Target values such as usernames, emails and domains are not written to the server's logs.</p>
+  <p>Like any web server, CrawlR and its hosting provider process your IP address to answer requests and to apply rate limits and the daily free AI allowance.</p>
+
+  <h2>The one cookie</h2>
+  <p>CrawlR sets a single random session cookie. It ties the minor safety check to your own run, identifies nothing about you and ends with the browser session. There are no other cookies, so there is no cookie banner.</p>
+
+  <h2>What leaves the server when you run a lookup</h2>
+  <p>CrawlR answers a lookup by asking public sources about the target, so the target is sent to those sources:</p>
+  <ul>
+    <li>A username goes to the profile sites that are checked for it.</li>
+    <li>An email address goes to the breach and registration checks, to GitHub's search and to keys.openpgp.org.</li>
+    <li>A domain or IP address goes to DNS, WHOIS, certificate and similar public services.</li>
+    <li>Some lookups run only when you click them, each for one account or one address, such as archived copies from the Internet Archive.</li>
+  </ul>
+  <p>None of these sources is a data broker or a paid people-search service. Active techniques that connect to the target's own systems (the port scan and profile scraping for Deep Dive) are off whenever the page loads, are labelled, and may be logged by the target.</p>
+
+  <h2>AI analysis</h2>
+  <p>Nothing is sent to an AI model until you press Analyze. When you do, the findings for that case are sent to the provider shown in the AI panel: Google Gemini on the free shared key, or the provider whose key you added in Settings. That provider handles the text under its own terms. If you would rather send nothing, use Copy prompt and paste it into an assistant of your choice.</p>
+
+  <h2>If someone looked you up</h2>
+  <p>CrawlR reads sources that are already public and keeps no profile of anyone. It cannot remove information from the sites it reads: that has to be done at the source. The "This is me" view in a case lists where to start.</p>
+
+  <h2>Contact</h2>
+  <p>CrawlR is a personal project by Eric Henderson. For questions about this page or to report misuse, <a href="https://github.com/Err0ric/crawlr/issues" rel="noopener noreferrer">open an issue on GitHub</a>. To report a security problem privately, follow the <a href="https://github.com/Err0ric/crawlr/security/policy" rel="noopener noreferrer">security policy</a>.</p>
+  <p class="doc-meta">The rules for using CrawlR are in the acceptable-use statement, under Settings in the app.</p>
+
+</main>
+
+<script type="module" src="/static/v2/js/page.js"></script>
+</body>
+</html>

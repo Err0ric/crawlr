@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import os
+from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from core.house_key import quota_status
 from core.logging import configure_logging, get_logger
@@ -24,6 +26,8 @@ log = get_logger("crawlr")
 APP_VERSION = "0.2.0"
 SITE_URL = os.getenv("SITE_URL", "https://crawlr.lol").rstrip("/")
 UI_DIR = Path("static/v2")
+PAGES_DIR = Path("pages")
+REPO_URL = "https://github.com/Err0ric/crawlr"
 
 
 @asynccontextmanager
@@ -88,9 +92,18 @@ def asset_fingerprint() -> str:
     return _fingerprint_cache[1]
 
 
-def render_index() -> str:
-    html = (UI_DIR / "index.html").read_text(encoding="utf-8")
+def _render(path: Path) -> str:
+    html = path.read_text(encoding="utf-8")
     return html.replace("/static/v2/", f"/assets/{asset_fingerprint()}/").replace("{{SITE_URL}}", SITE_URL)
+
+
+def render_index() -> str:
+    return _render(UI_DIR / "index.html")
+
+
+def render_page(name: str) -> str:
+    """A standalone page from pages/ (privacy, not found). Same asset and URL rewriting as the app."""
+    return _render(PAGES_DIR / f"{name}.html")
 
 
 class FingerprintedStatic(StaticFiles):
@@ -134,6 +147,39 @@ def classic():
     return RedirectResponse("/", status_code=308)
 
 
+@app.api_route("/privacy", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
+def privacy():
+    return HTMLResponse(render_page("privacy"))
+
+
+# Paths that answer machines: a miss there stays JSON (or the static mount's plain text).
+_MACHINE_PREFIXES = ("/api/", "/assets/", "/static/", "/.well-known/")
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error_handler(request: Request, exc: StarletteHTTPException):
+    """A person who follows a dead link gets a page with a way back; everything else keeps
+    FastAPI's JSON error. The status is 404 either way."""
+    wants_html = "text/html" in request.headers.get("accept", "")
+    if exc.status_code == 404 and wants_html and not request.url.path.startswith(_MACHINE_PREFIXES):
+        return HTMLResponse(render_page("404"), status_code=404)
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=getattr(exc, "headers", None))
+
+
+@app.api_route("/.well-known/security.txt", methods=["GET", "HEAD"], include_in_schema=False)
+def security_txt():
+    """RFC 9116. Reports go through GitHub's private advisories, as SECURITY.md says. Expires is
+    required and must stay in the future, so it is always 180 days from now, at midnight UTC."""
+    expires = (datetime.now(timezone.utc) + timedelta(days=180)).strftime("%Y-%m-%dT00:00:00Z")
+    return PlainTextResponse(
+        f"Contact: {REPO_URL}/security/advisories/new\n"
+        f"Expires: {expires}\n"
+        "Preferred-Languages: en\n"
+        f"Canonical: {SITE_URL}/.well-known/security.txt\n"
+        f"Policy: {REPO_URL}/security/policy\n"
+    )
+
+
 @app.api_route("/robots.txt", methods=["GET", "HEAD"], include_in_schema=False)
 def robots():
     return PlainTextResponse(f"User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: {SITE_URL}/sitemap.xml\n")
@@ -145,6 +191,7 @@ def sitemap():
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         f"  <url><loc>{SITE_URL}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>\n"
+        f"  <url><loc>{SITE_URL}/privacy</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>\n"
         "</urlset>\n"
     )
     return Response(content=xml, media_type="application/xml")
@@ -152,7 +199,9 @@ def sitemap():
 
 @app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
 def favicon():
-    return RedirectResponse("/static/favicon.svg", status_code=308)
+    """A real .ico for clients that do not read the SVG icon (some feed readers, link unfurlers
+    and older browsers ask for this path whatever the page says)."""
+    return Response(content=Path("static/favicon.ico").read_bytes(), media_type="image/x-icon")
 
 
 @app.get("/api/quota", tags=["meta"])
