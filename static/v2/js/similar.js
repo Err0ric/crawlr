@@ -1,4 +1,6 @@
-// Similar handles: handles close to the one being investigated, each checked on a click.
+// Similar handles: handles close to the one being investigated. One click asks a short list of
+// sites which of them have an account at all (the sweep, existence only); "Check" on one handle
+// reads its profiles.
 // Pure: no DOM, no network. A saved case and a case file go through the same readers.
 //
 // What a case holds in `collected.similar`:
@@ -17,7 +19,7 @@ import { parseUrl } from "./links.js";
 import { safeThumb, THUMB_MAX_COUNT } from "./present.js";
 
 export const SIMILAR_GROUP = "Similar handles";
-export const SIMILAR_BLURB = "Handles close to this one. Nothing has been checked. Check one to see whether its name or picture lines up with this case. One click checks one handle, and nothing is requested before a click.";
+export const SIMILAR_BLURB = "Handles close to this one. Nothing has been checked. \"Check which exist\" asks ten sites whether an account exists under each handle. \"Check\" on one handle reads its profiles, to see whether a name or picture lines up with this case. Nothing is requested before a click.";
 export const SIMILAR_SOURCE = "Similar handle check";
 export const MAX_VARIANTS = 16, MAX_STORED = 24, NAME_RESERVED = 6;
 
@@ -163,7 +165,95 @@ export function similarHandles(handle, { name = "" } = {}) {
   return [...own.filter((x) => !x.late), ...named, ...own.filter((x) => x.late)].map(({ late, ...x }) => x);
 }
 // The group's first line. It says "nothing has been checked" only while that is true.
-export const similarBlurb = (items) => { const n = (items || []).filter((i) => i.tier === "similar" && i.sim?.state === "checked").length; return n ? `Handles close to this one. ${plural(n, "handle")} checked so far, each on a click. Check another to see whether its name or picture lines up with this case. Nothing is requested before a click.` : SIMILAR_BLURB; };
+export const similarBlurb = (items) => { const n = (items || []).filter((i) => i.tier === "similar" && i.sim?.state === "checked").length; return n ? `Handles close to this one. ${plural(n, "handle")} read so far, each on a click. \"Check\" on another reads its profiles, to see whether a name or picture lines up with this case. Nothing is requested before a click.` : SIMILAR_BLURB; };
+
+// ---- the sweep: which of the handles have an account ---------------------------------------
+// One click asks the server about the handles the case offers, most plausible first, on sites
+// that answer "no such account" reliably (POST /api/recon/handle-sweep, modules/handle_sweep.py).
+// The answer is a state per handle and site and nothing else: no name, no picture. "found" is
+// "an account exists under this handle", never "this is the same person".
+//
+// What a case holds in `collected.similarSweep`:
+//   { checked_at, handles: { <variant, lowercase>: { <site id>: state } }, skipped: [variant] }
+// An address is built here from the site and the handle, never taken from the answer. A sweep
+// is never taken from a case file (casefile.js drops it): it is asked again in this browser.
+export const SWEEP_MAX = 16;
+export const SWEEP_SITES = {
+  github:    { label: "GitHub",     url: (h) => `https://github.com/${h}` },
+  gitlab:    { label: "GitLab",     url: (h) => `https://gitlab.com/${h}` },
+  reddit:    { label: "Reddit",     url: (h) => `https://www.reddit.com/user/${h}` },
+  bluesky:   { label: "Bluesky",    url: (h) => `https://bsky.app/profile/${h}.bsky.social` },
+  keybase:   { label: "Keybase",    url: (h) => `https://keybase.io/${h}` },
+  codeberg:  { label: "Codeberg",   url: (h) => `https://codeberg.org/${h}` },
+  dockerhub: { label: "Docker Hub", url: (h) => `https://hub.docker.com/u/${h}` },
+  devto:     { label: "dev.to",     url: (h) => `https://dev.to/${h}` },
+  lichess:   { label: "Lichess",    url: (h) => `https://lichess.org/@/${h}` },
+  chesscom:  { label: "Chess.com",  url: (h) => `https://www.chess.com/member/${h}` },
+};
+export const SWEEP_STATES = ["found", "not_found", "blocked", "rate_limited", "unknown", "failed", "not_asked"];
+export const EXISTS_WORD = "Account exists";
+export const EXISTS_CAVEAT = "An account that exists is not shown to be the same person.";
+export const SWEEP_LEFT_OUT = "Instagram, X, TikTok, Facebook and Threads are left out: they answer a server with a login wall or the same page for any name. \"Check\" on a handle asks them, one handle at a time.";
+const SWEEP_DOWN = ["blocked", "rate_limited", "unknown", "failed"];
+const lowHandle = (v) => typeof v === "string" && valid(v) && v === v.toLowerCase();
+
+// A stored sweep, read defensively: { checked_at, handles, skipped } or null.
+export function readSweep(raw, handle = "") {
+  if (!isObj(raw) || !isObj(raw.handles)) return null;
+  const own = lc(String(handle ?? "").replace(/^@/, ""));
+  const handles = {};
+  for (const [k, v] of Object.entries(raw.handles).slice(0, 100)) {
+    if (Object.keys(handles).length >= MAX_STORED) break;
+    if (!lowHandle(k) || k === own || !isObj(v)) continue;
+    const sites = {};
+    for (const id of Object.keys(SWEEP_SITES)) if (SWEEP_STATES.includes(v[id])) sites[id] = v[id];
+    if (Object.keys(sites).length) handles[k] = sites;
+  }
+  const skipped = [...new Set((Array.isArray(raw.skipped) ? raw.skipped.slice(0, 100) : []).filter((v) => lowHandle(v) && v !== own && !Object.hasOwn(handles, v)))].slice(0, MAX_STORED);
+  if (!Object.keys(handles).length && !skipped.length) return null;
+  return { checked_at: Number.isFinite(raw.checked_at) && raw.checked_at > 0 ? raw.checked_at : 0, handles, skipped };
+}
+// The server's answer as a stored sweep. Only a handle that was asked about is kept.
+export function sweepFromAnswer(answer, asked, handle = "", now = Date.now()) {
+  const want = new Set((asked || []).map(lc));
+  const handles = {};
+  for (const r of Array.isArray(answer?.handles) ? answer.handles.slice(0, 100) : []) if (isObj(r) && want.has(r.handle) && isObj(r.sites)) handles[r.handle] = r.sites;
+  return readSweep({ checked_at: now, handles, skipped: (Array.isArray(answer?.skipped) ? answer.skipped : []).filter((v) => want.has(v)) }, handle);
+}
+// The handles one sweep asks about: the ones the case offers, in their order, at most SWEEP_MAX.
+export const sweepList = (items) => (items || []).filter((i) => i.tier === "similar" && i.sim?.rank >= 0).sort((a, b) => a.sim.rank - b.sim.rank).slice(0, SWEEP_MAX).map((i) => i.sim.variant);
+// What the sweep says about one handle, or null when it was not asked about.
+//   { hits: [{ id, site, url, link_kind }], absent, down: [site], skipped, text }
+export function sweepRow(sweep, variant) {
+  if (sweep?.skipped?.includes(variant)) return { hits: [], absent: 0, down: [], skipped: true, text: "Not asked: the allowance for now was used up." };
+  const sites = sweep?.handles?.[variant];
+  if (!sites) return null;
+  const by = (...st) => Object.keys(SWEEP_SITES).filter((id) => st.includes(sites[id]));
+  const hits = by("found").map((id) => ({ id, site: SWEEP_SITES[id].label, url: SWEEP_SITES[id].url(variant), link_kind: "verified_profile" }));
+  const absent = by("not_found").length, down = by(...SWEEP_DOWN).map((id) => SWEEP_SITES[id].label);
+  const head = hits.length ? `${EXISTS_WORD} on ${hits.map((x) => x.site).join(", ")}. Nothing says it is the same person.` : absent ? `No account on the ${plural(absent, "site")} that answered.` : "No site could be asked.";
+  return { hits, absent, down, skipped: false, text: down.length ? `${head} ${down.join(", ")} could not be checked: unknown, not absent.` : head };
+}
+// How the group is drawn: confirmed handles and the ones the investigator read are shown, the
+// rest are behind the toggle. opts.busy: a sweep is in flight. opts.error: why the last one failed.
+export function similarTier(items, sweep, { busy = false, error = "" } = {}) {
+  const rows = (items || []).filter((i) => i.tier === "similar");
+  const front = rows.filter((r) => r.sim.front).length, rest = rows.length - front;
+  const hits = rows.filter((r) => r.sim.exists?.hits.length).length;
+  const asked = rows.filter((r) => r.sim.exists && !r.sim.exists.skipped).length, skipped = rows.filter((r) => r.sim.exists?.skipped).length;
+  const offered = sweepList(items).length, n = Object.keys(SWEEP_SITES).length;
+  const said = sweep && asked ? `${plural(asked, "handle")} asked on ${n} sites: ${hits ? `${hits} ${hits === 1 ? "has" : "have"} an account` : "none has an account there"}. ${EXISTS_CAVEAT}${skipped ? ` ${plural(skipped, "handle")} not asked: the allowance for now was used up.` : ""}` : sweep && skipped ? "No handle was asked: the allowance for now was used up." : "";
+  return {
+    blurb: similarBlurb(items),
+    note: [error ? `The check did not run: ${error}` : "", said, SWEEP_LEFT_OUT].filter(Boolean).join(" "),
+    ...(sweep && asked ? { count: `${hits} confirmed of ${rows.length}` } : {}),
+    preview: front,
+    moreLabel: sweep && asked ? `Show ${plural(rest, "handle")} with no confirmed account` : `Show the ${plural(rest, "handle")}`,
+    ...(offered ? { action: { attr: "data-sim-sweep", label: busy ? "Checking…" : sweep && asked ? "Check again" : `Check which exist (${plural(offered, "handle")})`, busy } } : {}),
+  };
+}
+// What the live region says about a sweep.
+export const sweepStatus = (items, sweep) => { const t = similarTier(items, sweep); return t.note.replace(` ${SWEEP_LEFT_OUT}`, ""); };
 
 // ---- the stored checks ---------------------------------------------------------------------
 // The sites a probe may name, and the profile address for a handle on each. An address is always
@@ -423,25 +513,29 @@ export function similarBrief(evaluated) {
 // generated. A row that was not checked here has "Check"; every row has "Investigate this" (a
 // separate case). state: "new" | "checked" | "failed" | "file" (an answer from a case file).
 // snippet: what a probed profile's card shows (built by the caller with cardSnippet).
-export function similarItems({ handle, name = "", evaluated = {}, snippet = () => ({ facts: [], bio: "" }) }) {
+// sweep: the stored sweep (readSweep). A handle with a confirmed account comes first, then the
+// ones the investigator read; `sim.front` marks both, and the rest sit behind the group's toggle.
+export function similarItems({ handle, name = "", evaluated = {}, sweep = null, snippet = () => ({ facts: [], bio: "" }) }) {
   const h = String(handle ?? "").replace(/^@/, "");
   if (!/^[A-Za-z0-9._-]{1,64}$/.test(h) || h.startsWith("-")) return [];
-  const rows = similarHandles(h, { name });
+  const rows = similarHandles(h, { name }).map((r, rank) => ({ ...r, rank }));
   const listed = new Set(rows.map((r) => r.value));
-  for (const e of Object.values(evaluated)) if (!listed.has(e.variant)) rows.push({ value: e.variant, reason: "checked earlier in this case" });
+  for (const e of Object.values(evaluated)) if (!listed.has(e.variant)) rows.push({ value: e.variant, reason: "checked earlier in this case", rank: -1 });
+  const order = (x) => (x.sim.exists?.hits.length ? 0 : x.sim.front ? 1 : 2);
   return rows.map((r) => {
     const e = evaluated[r.value] || null;
+    const exists = sweepRow(sweep, r.value);
     const state = !e ? "new" : e.error ? "failed" : e.fromFile ? "file" : "checked";
     return {
       tier: "similar", what: r.value, url: "", link_kind: "none", key: `similar:${r.value}`, source: r.fromName ? "built from the name" : "built from the handle",
-      meta: [r.reason, e ? variantSummary(e) : "not checked"].join(" · "),
+      meta: [r.reason, exists ? exists.text : "", e ? variantSummary(e) : exists ? "" : "not checked"].filter(Boolean).join(" · "),
       action: { label: "Investigate this", pivot: "investigate", value: r.value, type: "username" },
       sim: {
-        variant: r.value, reason: r.reason, state, summary: e ? variantSummary(e) : "", sources: e && !e.error ? sourceStates(e) : [],
+        variant: r.value, reason: r.reason, state, rank: r.rank, exists, front: state !== "new" || !!exists?.hits.length, summary: e ? variantSummary(e) : "", sources: e && !e.error ? sourceStates(e) : [],
         // A profile a file lists was not read here: its link is a template nothing checked, and it carries no line-up.
         profiles: (e?.profiles || []).map((p) => ({ id: p.id, site: PROBE_SITES[p.site].label, url: p.url, link_kind: e.fromFile ? "templated_unverified" : "verified_profile", thumb: e.fromFile ? "" : p.thumb, note: p.note, ...snippet(p),
           lineup: e.fromFile ? { ...p.lineup, outcome: "file", text: "Listed in the case file. Nothing was read here", canAdd: false } : p.lineup, pill: e.fromFile ? { word: "From the file", tone: "unverified", dashed: true } : LINEUP_PILL[p.lineup.outcome], added: p.added })),
       },
     };
-  });
+  }).map((x, i) => ({ x, i })).sort((a, b) => order(a.x) - order(b.x) || a.i - b.i).map(({ x }) => x);
 }

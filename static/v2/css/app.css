@@ -1365,6 +1365,11 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
    of the tier colors. The handle is data, so it is set in mono. */
 .sim-handle { font-family: var(--mono); font-size: var(--fs-1); font-weight: 500; color: var(--ink); }
 .ev .what > .sim-res { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.ev .what > .sim-exists { flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s-2); margin-top: 4px; }
+.sim-ex-text { color: var(--ink-3); font-size: var(--fs-0); flex: 1 1 100%; }
+.tier-act { margin: 0 0 var(--s-2) 14px; }
+.tier-act[aria-disabled="true"] { opacity: .6; cursor: default; }
+@media print { .tier-act { display: none !important; } }
 .sim-sum { margin: 0; color: var(--ink-2); }
 .sim-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .sim-card {
