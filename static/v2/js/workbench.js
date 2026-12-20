@@ -109,7 +109,9 @@ const CHECK_CLS = { verified: "ok", not_found: "", blocked: "warn", unknown: "",
 // cards never ask for a site icon.
 export function simWhat(it) {
   const s = it.sim;
-  const head = h`<span class="ev-title"><span class="ev-name sim-handle">${it.what}</span><span class="meta">${s.reason}</span>${s.state === "new" ? raw('<span class="lk-state">not checked</span>') : ""}</span>`;
+  const head = h`<span class="ev-title"><span class="ev-name sim-handle">${it.what}</span><span class="meta">${s.reason}</span>${s.state === "new" && !s.exists ? raw('<span class="lk-state">not checked</span>') : ""}</span>`
+    // What the sweep said: the sites where an account exists, each a link, and never more than that.
+    + (s.exists ? h`<div class="sim-exists">${s.exists.hits.length ? raw(h`<span class="cp">Account exists</span>${raw(s.exists.hits.map((x) => link(x.url, x.site, "", { kind: x.link_kind })).join(""))}`) : ""}<span class="sim-ex-text">${s.exists.text}</span></div>` : "");
   if (s.state === "new") return head;
   const cards = s.profiles.map((p) => {
     const pill = p.pill || { word: "", tone: "" };
@@ -337,30 +339,38 @@ export function renderTiers(el, items, tiers, done, emptyHtml, opts = {}) {
   const lead = shown.some((t) => !t.aside) ? "" : emptyHtml;
   // A redraw keeps every opened "What was read" open: the reader is in the middle of it.
   const wasOpen = new Set([...(el.querySelectorAll?.(".ev details.ev-more[open]") || [])].map((d) => d.closest(".ev")?.dataset.row));
+  // So does a group whose toggle was opened: the rows behind it stay in view.
+  const wasUnclipped = new Set([...(el.querySelectorAll?.(".tier:not(.clipped)") || [])].filter((sec) => sec.querySelector?.("[data-show-all]")).map((sec) => sec.dataset.tier));
   el.innerHTML = shown.length ? lead + shown.map((t) => {
     const rows = byTier[t.id];
     const limit = t.limit ?? 200;
     // opts.open: which groups were open before a redraw that must not move the reader (Map of id to boolean).
     const open = opts.open?.has(t.id) ? opts.open.get(t.id) : t.collapseOver ? rows.length <= t.collapseOver : t.open;
     // Long tiers (a heavily breached email can have 200+ rows) show the first PREVIEW rows.
-    const clip = Math.min(rows.length, limit) > PREVIEW + 5;
+    // t.preview: a group that says how many of its rows come before the toggle (similar handles).
+    const own = Number.isInteger(t.preview);
+    const preview = own ? t.preview : PREVIEW;
+    const clip = own ? rows.length > preview : Math.min(rows.length, limit) > PREVIEW + 5;
+    const unclip = clip && own && wasUnclipped.has(t.id);
+    const moreLabel = own && t.moreLabel ? t.moreLabel : `Show all ${fmtNum(Math.min(rows.length, limit))}`;
     const bodyId = `tier-${el.id}-${t.id}`;
     return h`
-      <section class="tier ${t.cls} ${open ? "" : "collapsed"} ${clip ? "clipped" : ""}" data-tier="${t.id}">
+      <section class="tier ${t.cls} ${open ? "" : "collapsed"} ${clip && !unclip ? "clipped" : ""}" data-tier="${t.id}">
         <h2 class="tier-h"><button type="button" class="tier-head" aria-expanded="${open}" aria-controls="${bodyId}">
           <span class="tier-rail" aria-hidden="true"></span><span class="tier-title">${t.title}</span><span class="count">${t.count ?? fmtNum(rows.length)}</span><span class="chev" aria-hidden="true">▾</span>
         </button>${((nCheck) => (nCheck > 0 ? raw(h`<button type="button" class="btn btn-sm tier-check" data-check-tier="${t.id}" data-count="${nCheck}">Check these links (${fmtNum(nCheck)})</button>`) : ""))(opts.check ? Number(opts.check(t.id)) || 0 : 0)}</h2>
         <div class="tier-body" id="${bodyId}">
           <div class="tier-blurb">${t.blurb}</div>
           ${t.note ? raw(h`<div class="tier-blurb">${t.note}</div>`) : ""}
+          ${t.action ? raw(h`<button type="button" class="btn btn-sm tier-act" ${raw(t.action.attr)} ${t.action.busy ? raw('aria-disabled="true"') : ""}>${t.action.label}</button>`) : ""}
           ${raw(rows.slice(0, limit).map((it, i) => h`
-            <div class="ev ${raw(rowClass(it))} ${done.has(it.key) ? "done" : ""} ${it.gone ? "gone" : ""} ${i >= PREVIEW ? "ev-extra" : ""}" data-row="${it.key}" ${it.sim?.busy ? raw('aria-busy="true"') : ""}>
+            <div class="ev ${raw(rowClass(it))} ${done.has(it.key) ? "done" : ""} ${it.gone ? "gone" : ""} ${i >= preview ? "ev-extra" : ""}" data-row="${it.key}" ${it.sim?.busy ? raw('aria-busy="true"') : ""}>
               <label class="ev-check"><input type="checkbox" data-key="${it.key}" ${done.has(it.key) ? "checked" : ""}><span class="sr-only">Mark ${it.what} reviewed</span></label>
               ${it.card ? raw(rowMark(it, opts)) : ""}
               <div class="what">${raw(evWhat(it) + evDetail(it, wasOpen.has(it.key)))}</div>
               <div class="ev-side">${raw(pillOf(it))}<span class="src">${raw(evSrc(it))}</span></div>
             </div>`).join(""))}
-          ${clip ? raw(h`<button type="button" class="btn btn-sm ev-toggle" data-show-all>Show all ${fmtNum(Math.min(rows.length, limit))}</button>`) : ""}
+          ${clip ? raw(h`<button type="button" class="btn btn-sm ev-toggle" data-show-all data-label="${moreLabel}">${unclip ? "Show fewer" : moreLabel}</button>`) : ""}
           ${rows.length > limit ? raw(h`<div class="ev-more">${fmtNum(rows.length - limit)} more not shown. Export for the full list.</div>`) : ""}
         </div>
       </section>`;

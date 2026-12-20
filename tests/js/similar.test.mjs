@@ -203,7 +203,7 @@ const erroric = (added = []) => ({ erroric: entry("erroric", [prof("GitHub", { n
   ok(leadTile(plain, caseOf(null)) === plain.items.filter((i) => i.tier === "lead").length, "the Leads tile does not count similar handles");
   const tiersList = ledgerTiers(T, "username").map((t) => t.id);
   ok(tiersList.indexOf("similar") === tiersList.indexOf("lead") + 1 && ledgerTiers(T, "username").find((t) => t.id === "similar").open === false && ledgerTiers(T, "username").find((t) => t.id === "similar").blurb === SIMILAR_BLURB, "the group sits after Leads from profiles, collapsed, with its blurb");
-  ok(/^Handles close to this one\. Nothing has been checked\. Check one to see whether its name or picture lines up with this case\./.test(SIMILAR_BLURB) && similarBlurb(plain.items) === SIMILAR_BLURB, "the blurb says nothing has been checked while that is true");
+  ok(/^Handles close to this one\. Nothing has been checked\. "Check which exist" asks ten sites whether an account exists under each handle\./.test(SIMILAR_BLURB) && /Nothing is requested before a click\.$/.test(SIMILAR_BLURB) && similarBlurb(plain.items) === SIMILAR_BLURB, "the blurb says nothing has been checked while that is true");
   ok(evSrc(sim[0]).includes('data-sim-check="erroric"') && />Check</.test(evSrc(sim[0])) && evSrc(sim[0]).includes('data-pivot="investigate"') && !evWhat(sim[0]).includes("sim-res"), "an unchecked row has Check and Investigate this, and no result");
   ok(buildEvidence({ hash: { found: false } }, "44d88612fea8a8f36de82e1278abb02f", "hash").items.every((i) => i.tier !== "similar") && buildEvidence({ nameSearch: "Sam Example" }, "Sam Example", "name").items.every((i) => i.tier !== "similar"), "a hash or a name case has no similar handles");
   const em = buildEvidence({ gravatar: { found: false } }, "err0ric+x@corp.example.org", "email").items.filter((i) => i.tier === "similar");
@@ -222,7 +222,7 @@ const erroric = (added = []) => ({ erroric: entry("erroric", [prof("GitHub", { n
   ok(html1.includes('data-sim-add="acct:github~erroric"') && (html1.match(/data-sim-add=/g) || []).length === 1 && !html1.includes("data-sim-remove") && html1.includes(">Same picture</span>") && html1.includes(">Nothing to compare</span>"), "only the profile that lines up gets Add to this case");
   ok(html1.includes('class="sim-card tone-linked"') && !/line-dashed/.test(html1) && html1.includes('class="mark-thumb"') && !/duckduckgo|mark-fav/.test(html1) && html1.includes('href="https://github.com/erroric"'), "a read profile is a solid card with the server's thumbnail or initials, never a site icon");
   ok(!evSrc(r1).includes("data-sim-check") && evSrc(r1).includes('data-pivot="investigate"'), "a checked row keeps Investigate this and loses Check");
-  ok(similarBlurb(ev1.items).startsWith("Handles close to this one. 1 handle checked so far") && !/Nothing has been checked/.test(similarBlurb(ev1.items)), "the blurb stops saying nothing has been checked");
+  ok(similarBlurb(ev1.items).startsWith("Handles close to this one. 1 handle read so far") && !/Nothing has been checked/.test(similarBlurb(ev1.items)), "the blurb stops saying nothing has been checked");
   const sc = sourceTally(c1, { github: "GitHub", sherlock: "Sherlock", maigret: "Maigret", platformCheck: "Platform check", enricher: "Profile enrichment", avatarHash: "Avatar comparison" });
   ok(JSON.stringify(sc) === JSON.stringify(sourceTally(caseOf(null), { github: "GitHub", sherlock: "Sherlock", maigret: "Maigret", platformCheck: "Platform check", enricher: "Profile enrichment", avatarHash: "Avatar comparison" })), "a handle probe does not change how many sources ran");
   ok(leadTile(ev1, c1) === leadTile(plain, caseOf(null)) && JSON.stringify(tierCounts(ev1.items)) === JSON.stringify(tierCounts(plain.items)), "tiles and counts are unchanged by a check");
@@ -440,6 +440,72 @@ const erroric = (added = []) => ({ erroric: entry("erroric", [prof("GitHub", { n
   ok(similarBase("info@", "email") === "" && similarBase("@", "email") === "" && similarBase("info@", "username") === "" && buildEvidence({}, "info@", "email").items.every((i) => i.tier !== "similar") && handleVariants("info@").length === 0, "something that is not a whole address or a valid handle builds nothing");
   ok(nameVariants("Linux Kernel Dev").length === 0 && nameVariants("Dr Eric").length === 0 && nameVariants("Example Security Labs").length === 0 && nameVariants("Sam Example 2").length === 0 && nameVariants("A B C D").length === 0, "no handles are built from a label that is not a person's name");
   ok(nameVariants("Dr. Sam Example")[0].value === "samexample" && nameVariants("Prof Sam Q Example").some((x) => x.value === "samqexample") && nameVariants("Sam Example").length > 0, "a title is dropped, and a name of two or three words builds");
+}
+
+// ---- the sweep: which handles have an account ---------------------------------------------------
+{
+  const { readSweep, sweepFromAnswer, sweepList, sweepRow, similarTier, sweepStatus, SWEEP_SITES, SWEEP_MAX, SWEEP_LEFT_OUT, EXISTS_CAVEAT } = S;
+  ok(Object.keys(SWEEP_SITES).join() === "github,gitlab,reddit,bluesky,keybase,codeberg,dockerhub,devto,lichess,chesscom" && SWEEP_MAX === 16 && MAX_VARIANTS <= SWEEP_MAX, "ten sites, and one sweep covers every handle a case offers");
+  ok(!Object.values(SWEEP_SITES).some((x) => /instagram|tiktok|twitter|^x$|facebook|threads|twitch/i.test(x.label)) && /Instagram, X, TikTok/.test(SWEEP_LEFT_OUT), "the sites with soft answers are left out, and the page says so");
+  for (const [id, site] of Object.entries(SWEEP_SITES)) { const l = L.parseUrl(site.url("sam_example")); ok(l && l.protocol === "https:" && l.pathname.length > 1 && !l.search, `${id}: the address is a profile page, not a homepage, with no query`); }
+
+  const plain = buildEvidence(caseOf(null), T, "username");
+  const asked = sweepList(plain.items);
+  ok(asked.length > 0 && asked.length <= SWEEP_MAX && asked.join() === similarHandles(T, { name: plain.identity?.primary?.named ? plain.identity.primary.label : "" }).map((x) => x.value).slice(0, SWEEP_MAX).join() || asked.join() === plain.items.filter((i) => i.tier === "similar").map((i) => i.what).join(), "the sweep asks about the offered handles, most plausible first");
+  const [a, b, c2nd] = asked;
+  const all = (st) => Object.fromEntries(Object.keys(SWEEP_SITES).map((id) => [id, st]));
+  const answer = { sites: [], handles: [
+    { handle: b, sites: { ...all("not_found"), github: "found", gitlab: "found", reddit: "blocked" } },
+    { handle: a, sites: { ...all("not_found"), reddit: "blocked", lichess: "failed", keybase: "not_asked" } },
+    { handle: "someone-else", sites: all("found") },
+    { handle: c2nd, sites: { github: "<b>found</b>", evil: "found", gitlab: "rate_limited" } }],
+    skipped: [asked[3], "not-asked-for", "<img src=x>"] };
+  const sweep = sweepFromAnswer(answer, asked, T, 1700000000000);
+  ok(sweep && Object.keys(sweep.handles).sort().join() === [a, b, c2nd].sort().join() && !("someone-else" in sweep.handles), "only a handle that was asked about is kept");
+  ok(JSON.stringify(sweep.handles[c2nd]) === '{"gitlab":"rate_limited"}' && sweep.skipped.join() === asked[3], "an unknown site or state is dropped, and so is a skipped handle nobody asked for");
+  ok(readSweep(null) === null && readSweep({ handles: {} }) === null && readSweep({ handles: { [T.toLowerCase()]: all("found") } }, T) === null && readSweep({ handles: { "UPPER": all("found"), "-x": all("found") } }) === null, "a sweep that holds nothing readable, or only the case's own handle, is nothing");
+  ok(JSON.stringify(readSweep(JSON.parse(JSON.stringify(sweep)), T)) === JSON.stringify(sweep), "a stored sweep reads back as it was");
+
+  const hit = sweepRow(sweep, b), none = sweepRow(sweep, a);
+  ok(hit.hits.map((x) => x.site).join() === "GitHub,GitLab" && hit.hits[0].url === `https://github.com/${b}` && hit.hits.every((x) => x.link_kind === "verified_profile"), "a hit names the site and links the profile built from the site and the handle");
+  ok(/^Account exists on GitHub, GitLab\. Nothing says it is the same person\./.test(hit.text) && /Reddit could not be checked: unknown, not absent\.$/.test(hit.text), "a hit says an account exists, not whose it is, and names what was not checked");
+  ok(none.hits.length === 0 && none.absent === 7 && none.down.join() === "Reddit,Lichess" && /^No account on the 7 sites that answered\. Reddit, Lichess could not be checked: unknown, not absent\.$/.test(none.text), "blocked and failed are never counted as absent, and a site that was not asked is not counted at all");
+  ok(sweepRow(sweep, asked[3]).skipped && sweepRow(sweep, asked[4] || "zz-nope") === null && sweepRow(null, a) === null, "a skipped handle says so, and a handle outside the sweep says nothing");
+
+  const c = caseOf(null, { similarSweep: sweep });
+  const ev = buildEvidence(c, T, "username");
+  const rows = ev.items.filter((i) => i.tier === "similar");
+  ok(rows[0].what === b && rows[0].sim.front && rows.slice(1).every((r) => !r.sim.front) && rows[1].what === a, "the confirmed handle comes first, and the others keep their order behind it");
+  ok(rows.every((r) => !isFinding(r) && r.link_kind === "none" && !r.url) && !ev.items.some((i) => /^acct:/.test(i.key || "") && i.what && i.url === hit.hits[0].url), "a confirmed handle is still a suggestion: no finding, no account row of the case");
+  ok(JSON.stringify(accountsFor(ev.items)) === JSON.stringify(accountsFor(plain.items)) && ev.similarLine === "" && JSON.stringify(ev.facts) === JSON.stringify(plain.facts), "the sweep changes no account, fact or brief line of the case");
+  ok(JSON.stringify(aiPayloadFor(c, T, "username")) === JSON.stringify(aiPayloadFor(caseOf(null), T, "username")), "nothing of the sweep is given to the AI");
+
+  const tier = similarTier(ev.items, sweep), before = similarTier(plain.items, null);
+  ok(before.preview === 0 && /^Check which exist \(\d+ handles\)$/.test(before.action.label) && before.action.attr === "data-sim-sweep" && before.note === SWEEP_LEFT_OUT && !("count" in before) && /^Show the \d+ handles$/.test(before.moreLabel), "before a sweep: one button, every handle behind the toggle, and the note on what is left out");
+  ok(tier.preview === 1 && tier.count === `1 confirmed of ${rows.length}` && tier.action.label === "Check again" && tier.moreLabel === `Show ${rows.length - 1} handles with no confirmed account`, "after a sweep: the confirmed handle is shown and the rest are behind the toggle");
+  ok(tier.note.startsWith(`3 handles asked on 10 sites: 1 has an account. ${EXISTS_CAVEAT} 1 handle not asked: the allowance for now was used up.`) && tier.note.endsWith(SWEEP_LEFT_OUT) && !sweepStatus(ev.items, sweep).includes(SWEEP_LEFT_OUT), "the note counts what was asked and says an existing account is not the same person");
+  ok(similarTier(plain.items, null, { busy: true }).action.busy && similarTier(plain.items, null, { error: "Too many requests." }).note.startsWith("The check did not run: Too many requests."), "busy and a failed sweep are said");
+  // A handle the investigator read stays in front without a hit.
+  const mixed = buildEvidence(caseOf(erroric(), { similarSweep: sweep }), T, "username").items.filter((i) => i.tier === "similar");
+  ok(mixed[0].what === b && mixed.filter((r) => r.sim.front).map((r) => r.what).sort().join() === [b, "erroric"].sort().join(), "a handle that was read on a click stays in view beside the confirmed ones");
+
+  // the page
+  const box = { innerHTML: "", id: "t" };
+  const tiers = (t) => ledgerTiers(T, "username").map((x) => (x.id === "similar" ? { ...x, ...t, open: true } : x));
+  renderTiers(box, ev.items, tiers(tier), new Set(), "");
+  const html = box.innerHTML.replace(/\s+/g, " "), sec = html.slice(html.indexOf('data-tier="similar"'));
+  ok(/<section class="tier\s+clipped" data-tier="similar">/.test(html) && (sec.match(/class="ev [^"]*ev-extra/g) || []).length === rows.length - 1 && !new RegExp(`ev-extra[^>]*data-row="similar:${b}"`).test(sec), "the group shows the confirmed handle and hides the rest behind the toggle");
+  ok(sec.includes(`data-show-all data-label="Show ${rows.length - 1} handles with no confirmed account"`) && /<button type="button" class="btn btn-sm tier-act" data-sim-sweep\s*>Check again<\/button>/.test(sec) && sec.includes("1 confirmed of"), "the toggle, the button and the count are drawn");
+  ok(sec.includes('<span class="cp">Account exists</span>') && sec.includes(`href="https://github.com/${b}"`) && sec.includes(`href="https://gitlab.com/${b}"`) && !sec.includes(`href="https://www.reddit.com/user/${b}"`) && !/same person<\/span>\s*<span class="cp[^"]*tone-(linked|match)/.test(sec), "a hit is labelled Account exists with a link per site, and no link where the site did not confirm");
+  ok(!/<img/.test(sec.slice(0, sec.indexOf("</section>"))) && (sec.match(/data-sim-check=/g) || []).length === rows.length, "no image is loaded, and every handle keeps its own Check");
+  renderTiers(box, plain.items, tiers(before), new Set(), "");
+  ok(box.innerHTML.includes("Check which exist (") && !box.innerHTML.includes("Account exists</span>") && (box.innerHTML.match(/ev-extra" data-row="similar:/g) || []).length === plain.items.filter((i) => i.tier === "similar").length, "before a sweep nothing is said to exist and the handles are behind the toggle");
+  renderTiers(box, plain.items, tiers(similarTier(plain.items, null, { busy: true })), new Set(), "");
+  ok(/data-sim-sweep aria-disabled="true">Checking…</.test(box.innerHTML), "while the sweep runs the button says so and is aria-disabled");
+
+  // a case file never brings a sweep with it
+  const file = parseCaseFile(JSON.stringify(buildCaseFile({ mode: "investigate", target: T, type: "username", collected: c })));
+  ok(file.entry && !("similarSweep" in file.entry.results), "a sweep in a case file is dropped: it is asked again in this browser");
 }
 
 console.log(bad ? `${bad} of ${n} similar handle checks failed` : `${n}/${n} similar handle checks passed`);

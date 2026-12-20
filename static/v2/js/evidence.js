@@ -56,7 +56,7 @@
 
 import { cardSnippet, safeThumb } from "./present.js";
 import { classifyLink, sealLink, sealFact, readChecks, applyCheck, markUnsendable, evidenceUrl, REGISTERED_HINT, BREACH_HINT, REDDIT_HINT, REDDIT_HIDDEN, TAKEN_TEXT, TAKEN_GENERIC, TAKEN_NOTE, mdLink, mdNote, askedAsText } from "./links.js";
-import { evaluateSimilar, addedProfiles, similarItems, similarBrief, similarBase, similarHandles, fromFile, SIMILAR_GROUP, SIMILAR_BLURB, SIMILAR_SOURCE } from "./similar.js";
+import { evaluateSimilar, addedProfiles, similarItems, similarBrief, similarBase, similarHandles, fromFile, readSweep, SIMILAR_GROUP, SIMILAR_BLURB, SIMILAR_SOURCE } from "./similar.js";
 import { TYPE_LABEL } from "./core.js";
 import { clusterIdentities, standing, meaningfulName, nameTokens, looksBoilerplate, linkParts, urlsIn, readPick } from "./identity.js";
 import { NAME_TIERS, isNameTier, nameItems, nameCase, nameForAi, nameMarkdownHead } from "./names.js";
@@ -912,7 +912,7 @@ export function buildEvidence(collected, target, typeArg) {
   // --- similar handles: one row per variant, after the leads ------------------------------
   if (person && simBase) {
     const snippet = (sp) => { const sn = cardSnippet({ sources: [SIMILAR_SOURCE], kinds: ["read"] }, { ...sp, shownName: meaningfulName(sp.name, [sp.profile.handle, searched]) ? sp.name : "", repos: null }); return { facts: sn.facts, bio: sn.bio }; };
-    for (const r of similarItems({ handle: simBase, name: primaryName, evaluated, snippet })) items.push(r);
+    for (const r of similarItems({ handle: simBase, name: primaryName, evaluated, sweep: readSweep(c.similarSweep, simBase), snippet })) items.push(r);
   }
 
   // --- an email case: the accounts and keys behind the address (deep.js) -----------------

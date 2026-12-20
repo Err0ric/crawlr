@@ -44,6 +44,10 @@ RATE_LIMITS = {
     # requests each plus canaries and up to 3 pictures, cached for a day. 20 a minute lets three
     # such cases in a row finish; at 10 the second one lost two of its six checks.
     "/api/recon/handle-probe": (20, 60),
+    # Up to 16 handles on 10 sites per call, on a click: at most 160 requests, paced per site
+    # and cached for six hours. core/sweep_quota.py holds each visitor to an hourly and a daily
+    # number of handles on top of this.
+    "/api/recon/handle-sweep": (4, 60),
     "/api/recon/profiles": (10, 60),         # 30 keyless profile sources at once (8 of them Mastodon instances, 5 link-in-bio pages): up to 34 requests and one picture per profile, cached for a day
     "/api/recon/commit-emails": (10, 60),    # one account on GitLab, Codeberg or Gitea.com per click: at most 5 requests, cached for a day
     "/api/recon/adult-check": (10, 60),      # opt-in: up to 7 fetches plus a canary per call, 300 KB each, cached for a day
