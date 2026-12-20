@@ -9,12 +9,13 @@ all at once, each with its own time limit, so one slow or broken source costs th
   GitLab, Keybase, Hacker News, Mastodon (eight instances, each a source of its own: the list
   is modules/profiles/mastodon.py INSTANCES), Docker Hub, npm, dev.to, Lichess, Chess.com,
   Codeberg, Bluesky, Wikipedia, Gravatar, Codeforces, Lobsters, Hugging Face, Launchpad,
-  Gitea.com
+  Gitea.com, and five link-in-bio services (Linktree, Carrd, Beacons, bio.link, lnk.bio:
+  modules/profiles/linkinbio.py), which have no API and whose page is read once
 
 Every host is a fixed constant and no redirect is followed. None of them is an adult or dating
 site (tests/test_profiles.py asks core.adult_sites). Per uncached call: one request per source
 (three small ones to Hacker News; a second one to Docker Hub for an organization and to Hugging
-Face for a handle typed in another case), so at most 29 for the 25 sources, and one picture
+Face for a handle typed in another case), so at most 34 for the 30 sources, and one picture
 download per profile that has one, through modules/avatar_hash.py and so through core.netguard.
 
 The answer:
@@ -59,14 +60,14 @@ from core.logging import get_logger
 from modules.avatar_hash import run_avatar_hash
 
 from . import (base, bluesky, chesscom, codeberg, codeforces, devto, dockerhub, gitea, gitlab, gravatar, hackernews, huggingface, keybase,
-               launchpad, lichess, lobsters, mastodon, npm, wikipedia)
+               launchpad, lichess, linkinbio, lobsters, mastodon, npm, wikipedia)
 
 log = get_logger(__name__)
 
 # A module per source, except Mastodon: one source per instance (mastodon.SOURCES), the first of
 # which is mastodon.social under the ID "mastodon".
 SOURCES = (gitlab, keybase, hackernews, *mastodon.SOURCES, dockerhub, npm, devto, lichess, chesscom, codeberg, bluesky, wikipedia,
-           gravatar, codeforces, lobsters, huggingface, launchpad, gitea)
+           gravatar, codeforces, lobsters, huggingface, launchpad, gitea, *linkinbio.SOURCES)
 STATES = ("found", "not_found", "blocked", "rate_limited", "unknown", "failed", "not_asked")
 # Asking again today would not change these. "blocked" is not one of them: a 403 or a challenge
 # page is usually a passing condition of the site's edge, so it is asked again soon.

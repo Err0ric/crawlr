@@ -207,10 +207,10 @@ ok(L.classifyLink({ url: "javascript:alert(1)", want: "verified_profile" }).link
 {
   const D = await import(J + "deep.js");
   const H = "samexample";
-  const PATHS = { gitlab: `/${H}`, keybase: `/${H}`, hackernews: `/user?id=${H}`, dockerhub: `/u/${H}`, npm: `/~${H}`, devto: `/${H}`, lichess: `/@/${H}`, chesscom: `/member/${H}`, codeberg: `/${H}`, bluesky: `/profile/${H}.example.org`, wikipedia: "/wiki/Special:Contributions/Samexample", gravatar: `/${H}`, codeforces: `/profile/${H}`, lobsters: `/~${H}`, huggingface: `/${H}`, launchpad: `/~${H}`, gitea: `/${H}` };
-  const rows = Object.entries(D.PROFILE_SITES).map(([source, [site, host]]) => ({ site, source, handle: H, url: `https://${host}${PATHS[source] ?? "/@SamExample"}`, state: "found" }));
+  const PATHS = { gitlab: `/${H}`, keybase: `/${H}`, hackernews: `/user?id=${H}`, dockerhub: `/u/${H}`, npm: `/~${H}`, devto: `/${H}`, lichess: `/@/${H}`, chesscom: `/member/${H}`, codeberg: `/${H}`, bluesky: `/profile/${H}.example.org`, wikipedia: "/wiki/Special:Contributions/Samexample", gravatar: `/${H}`, codeforces: `/profile/${H}`, lobsters: `/~${H}`, huggingface: `/${H}`, launchpad: `/~${H}`, gitea: `/${H}`, linktree: `/${H}`, beacons: `/${H}`, biolink: `/${H}`, lnkbio: `/${H}` };
+  const rows = Object.entries(D.PROFILE_SITES).map(([source, [site, host]]) => ({ site, source, handle: H, url: source === "carrd" ? `https://${H}.carrd.co/` : `https://${host}${PATHS[source] ?? "/@SamExample"}`, state: "found" }));
   const read = D.readProfileSources({ username: H, profiles: rows, sources: Object.fromEntries(rows.map((p) => [p.source, { site: p.site, state: "found" }])) }).profiles;
-  ok(read.length === 25, "all 25 profile addresses pass the reader");
+  ok(read.length === 30, "all 30 profile addresses pass the reader");
   for (const p of read) {
     const l = L.classifyLink({ url: p.url, want: "verified_profile", site: p.site, subjects: [H], secrets: [H] });
     const e = L.classifyLink({ url: p.url, want: "evidence", subjects: [H], secrets: [H, "sam@example.org"] });

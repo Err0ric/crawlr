@@ -71,6 +71,7 @@ class Reply:
     data: object = None       # the parsed JSON body (which may itself be null)
     parsed: bool = False      # the body was JSON
     walled: bool = False      # the body was a web page
+    text: str = ""            # the body as text, for a source that reads a web page (get_page)
     location: str = ""        # the Location header of a redirect, never followed here
     retry_after: int | None = None   # Retry-After in seconds, when the header is a whole number
 
@@ -115,6 +116,23 @@ async def get_json(client: httpx.AsyncClient, url: str, params: dict | None = No
         return Reply(status, json.loads(body.decode("utf-8")), parsed=True, location=location, retry_after=retry)
     except ValueError:
         return Reply(status, walled=body.lstrip()[:1] == b"<", location=location, retry_after=retry)
+
+
+async def get_page(client: httpx.AsyncClient, url: str) -> Reply:
+    """One GET of a web page on a fixed host, for a source with no API. Redirects are never
+    followed and the body is capped. `text` holds the page; `data` stays empty."""
+    headers = {"User-Agent": USER_AGENT, "Accept": "text/html"}
+    size, chunks = 0, []
+    async with client.stream("GET", url, headers=headers, follow_redirects=False) as resp:
+        async for chunk in resp.aiter_bytes():
+            size += len(chunk)
+            if size > MAX_BODY:
+                raise SourceError("bad_response", "response too large")
+            chunks.append(chunk)
+        status, location = resp.status_code, resp.headers.get("location", "")
+        wait = resp.headers.get("retry-after", "").strip()
+    retry = int(wait) if wait.isascii() and wait.isdigit() and len(wait) <= 6 else None
+    return Reply(status, text=b"".join(chunks).decode("utf-8", errors="replace"), location=location, retry_after=retry)
 
 
 def settle(reply: Reply, not_found: tuple[int, ...] = (404,)) -> Result | None:

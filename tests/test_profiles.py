@@ -21,7 +21,7 @@ from core.adult_sites import is_adult_site
 from main import app
 from middleware.rate_limit import match_limit
 from modules import profiles as pf
-from modules.profiles import base, keybase, mastodon
+from modules.profiles import base, keybase, linkinbio, mastodon
 
 FIX = Path(__file__).parent / "fixtures"
 REAL_ASYNC_CLIENT = httpx.AsyncClient
@@ -34,13 +34,16 @@ HOSTS = {
     "codeberg": "codeberg.org", "bluesky": "public.api.bsky.app", "wikipedia": "en.wikipedia.org", "gravatar": "api.gravatar.com",
     "codeforces": "codeforces.com", "lobsters": "lobste.rs", "huggingface": "huggingface.co",
     "launchpad": "api.launchpad.net", "gitea": "gitea.com",
+    # link-in-bio pages (a Carrd site is {handle}.carrd.co, so the fragment is the end of the host)
+    "linktree": "linktr.ee", "carrd": "samexample.carrd.co", "beacons": "beacons.ai", "biolink": "bio.link", "lnkbio": "lnk.bio",
     # one source per Mastodon instance: the list is mastodon.INSTANCES and nowhere else
     **{s.ID: s.HOST for s in mastodon.SOURCES},
 }
 OTHER_INSTANCES = [s for s in mastodon.SOURCES if s.ID != "mastodon"]
 N = len(ALL)
+PAGES = [s.ID for s in linkinbio.SOURCES]          # sources that read a web page, not an API
 PICTURE_HOSTS = ("gitlab.com/uploads", "amazonaws.com", "files.mastodon.social", "gravatar.com/avatar", "media2.dev.to", "chesscomfiles.com",
-                 "codeberg.org/avatars", "gitea.com/avatars", *(f"files.{s.HOST}" for s in OTHER_INSTANCES), "cdn.bsky.app", "userpic.codeforces.org", "lobste.rs/avatars", "cdn-avatars.huggingface.co")
+                 "codeberg.org/avatars", "gitea.com/avatars", *(f"files.{s.HOST}" for s in OTHER_INSTANCES), "cdn.bsky.app", "ugc.production.linktr.ee", "userpic.codeforces.org", "lobste.rs/avatars", "cdn-avatars.huggingface.co")
 
 
 def fx(name: str) -> str:
@@ -58,6 +61,10 @@ def masto(host: str) -> str:
 
 def j(status, body, **headers):
     return httpx.Response(status, text=body if isinstance(body, str) else json.dumps(body), headers={"content-type": "application/json", **headers})
+
+
+def page(status, body):
+    return httpx.Response(status, text=body, headers={"content-type": "text/html; charset=utf-8"})
 
 
 def found():
@@ -83,6 +90,9 @@ def found():
         "huggingface.co/api/users/samexample/overview": j(200, fx("huggingface_found.json")),
         "api.launchpad.net/1.0/~samexample": j(200, fx("launchpad_found.json")),
         "gitea.com/api/v1/users/samexample": j(200, fx("gitea_found.json")),
+        "linktr.ee/samexample": page(200, fx("linktree_found.html")),
+        "samexample.carrd.co/": page(200, fx("carrd_found.html")),
+        **{f"{host}/samexample": page(200, fx("linkinbio_page_handwritten.html").replace("HOST", host)) for host in ("beacons.ai", "bio.link", "lnk.bio")},
         **{f"{s.HOST}/api/v1/accounts/lookup": j(200, masto(s.HOST)) for s in OTHER_INSTANCES},
     }
 
@@ -100,6 +110,8 @@ def absent():
         "huggingface": j(404, fx("huggingface_not_found.json")),
         "launchpad": httpx.Response(404, text=fx("launchpad_not_found.txt"), headers={"content-type": "text/plain;charset=utf-8"}),
         "gitea": j(404, fx("gitea_not_found.json")),
+        "linktree": page(404, fx("linktree_not_found.html")), "carrd": page(404, fx("carrd_not_found.html")),
+        **{k: page(404, "<html><title>Not found</title></html>") for k in ("beacons", "biolink", "lnkbio")},
         **{s.ID: j(404, fx("mastodon_not_found.json")) for s in OTHER_INSTANCES},
     }
 
@@ -160,17 +172,19 @@ def by_source(out) -> dict:
 # ---- the registry ------------------------------------------------------------------------
 
 def test_the_registry_is_one_module_per_source_with_a_fixed_host_and_no_adult_site():
-    assert len(ALL) == len(set(ALL)) == 25 and set(ALL) == set(HOSTS)
-    assert len({s.SITE for s in pf.SOURCES}) == 25 and len(set(HOSTS.values())) == 25
+    assert len(ALL) == len(set(ALL)) == 30 and set(ALL) == set(HOSTS)
+    assert len({s.SITE for s in pf.SOURCES}) == 30 and len(set(HOSTS.values())) == 30
     package = Path(pf.__file__).parent
     for src in pf.SOURCES:
         # one file per source, except that every Mastodon instance is read by mastodon.py
-        name = "mastodon" if src in mastodon.SOURCES else src.ID
+        # and every link-in-bio service by linkinbio.py
+        name = "mastodon" if src in mastodon.SOURCES else "linkinbio" if src in linkinbio.SOURCES else src.ID
         assert (package / f"{name}.py").is_file() and src.SITE and src.HANDLE_RE.pattern.startswith("^")
         text = (package / f"{name}.py").read_text(encoding="utf-8")
         code = text.split('"""', 2)[2]                                                    # the code, not the docstring
-        hosts = set(re.findall(r"https://([a-z0-9.-]+\.[a-z]+)", code)) | {HOSTS[src.ID]}
-        assert f'"{HOSTS[src.ID]}' in code or f"//{HOSTS[src.ID]}" in code, src.ID
+        host = src.HOST if src in linkinbio.SOURCES else HOSTS[src.ID]
+        hosts = set(re.findall(r"https://([a-z0-9.-]+\.[a-z]+)", code)) | {host}
+        assert f'"{host}' in code or f"//{host}" in code, src.ID
         assert not is_adult_site(src.SITE) and not any(is_adult_site(url=f"https://{h}/") for h in hosts)
         assert asyncio.iscoroutinefunction(src.read)
     assert "scratch" not in " ".join(ALL)
@@ -220,6 +234,8 @@ def test_every_source_reads_its_profile(monkeypatch):
         "lobsters": (H, "https://lobste.rs/~samexample"),
         "huggingface": ("SamExample", "https://huggingface.co/SamExample"),
         "launchpad": (H, "https://launchpad.net/~samexample"),
+        "linktree": (H, "https://linktr.ee/samexample"), "carrd": (H, "https://samexample.carrd.co/"),
+        "beacons": (H, "https://beacons.ai/samexample"), "biolink": (H, "https://bio.link/samexample"), "lnkbio": (H, "https://lnk.bio/samexample"),
         "gitea": (H, "https://gitea.com/samexample"),
         **{s.ID: ("SamExample", f"https://{s.HOST}/@SamExample") for s in OTHER_INSTANCES},
     }
@@ -285,7 +301,7 @@ def test_every_source_reads_its_profile(monkeypatch):
 def test_pictures_are_hashed_on_the_server_and_no_picture_address_is_returned(monkeypatch):
     _calls, pictures = world(monkeypatch, found())
     out = run()
-    assert len(pictures) == 12 + len(OTHER_INSTANCES) and all(u.startswith("https://") for u in pictures)
+    assert len(pictures) == 13 + len(OTHER_INSTANCES) and all(u.startswith("https://") for u in pictures)
     assert pictures[0] == "https://gitlab.com/uploads/-/system/user/avatar/1000001/avatar.png?v=1"
     assert "https://lobste.rs/avatars/samexample-100.png" in pictures                    # built here from the checked handle
     assert not any("codeforces" in u for u in pictures)
@@ -294,7 +310,7 @@ def test_pictures_are_hashed_on_the_server_and_no_picture_address_is_returned(mo
         assert needle not in text, needle
     assert not re.search(r"\.(?:png|jpe?g|gif|webp|svg)\b", text.replace(THUMB, ""))
     p = by_source(out)
-    without = {"hackernews", "npm", "lichess", "wikipedia", "codeforces", "launchpad"}
+    without = {"hackernews", "npm", "lichess", "wikipedia", "codeforces", "launchpad", "carrd", "beacons", "biolink", "lnkbio"}
     for source, row in p.items():
         if source in without:
             assert row["avatar_state"] == "none" and row["avatar_hash"] == "" and row["thumb"] == "", source
@@ -383,7 +399,7 @@ def test_a_refusal_is_blocked_or_rate_limited_and_never_not_found(monkeypatch, s
         assert entry["retry_after"] == pf.BACKOFF_DEFAULT
 
 
-@pytest.mark.parametrize("source", ALL)
+@pytest.mark.parametrize("source", [s for s in ALL if s not in PAGES])
 def test_a_web_page_where_json_was_expected_is_a_wall(monkeypatch, source):
     world(monkeypatch, with_source(source, httpx.Response(200, text="<!doctype html><html><body>Checking your browser</body></html>", headers={"content-type": "text/html"})))
     assert run()["sources"][source]["state"] == "blocked"
@@ -392,6 +408,8 @@ def test_a_web_page_where_json_was_expected_is_a_wall(monkeypatch, source):
 @pytest.mark.parametrize("source", ALL)
 @pytest.mark.parametrize("how,code", [("500", "upstream"), ("timeout", "timeout"), ("refused", "unreachable"), ("garbage", "bad_response")])
 def test_a_source_that_fails_is_failed_with_error_fields_and_sinks_nothing_else(monkeypatch, source, how, code):
+    if how == "garbage" and source in PAGES:
+        pytest.skip("a page source reads markup: a page it cannot read is unknown, see test_link_in_bio_states")
     answer = {"500": httpx.Response(503, text="upstream connect error"), "timeout": httpx.ConnectTimeout(f"timed out asking for {H}"),
               "refused": httpx.ConnectError(f"refused https://example.invalid/{H}"), "garbage": httpx.Response(200, text="{\"truncated\": ")}[how]
     world(monkeypatch, with_source(source, answer))
@@ -473,7 +491,7 @@ def test_a_handle_a_site_cannot_hold_is_not_asked_there(monkeypatch):
     out = run("sam.example")
     states = {s: e["state"] for s, e in out["sources"].items()}
     not_asked = {s for s, v in states.items() if v == "not_asked"}
-    assert not_asked == {"keybase", "hackernews", "dockerhub", "devto", "lichess", "chesscom", "bluesky", "gravatar", "lobsters", *(s.ID for s in mastodon.SOURCES)}
+    assert not_asked == {"keybase", "hackernews", "dockerhub", "devto", "lichess", "chesscom", "bluesky", "gravatar", "lobsters", "carrd", *(s.ID for s in mastodon.SOURCES)}
     assert {c.url.host for c in calls} == {HOSTS[s] for s in ALL if s not in not_asked}
     assert all(set(out["sources"][s]) == {"site", "state"} for s in not_asked)
     assert states["gitlab"] == "not_found" and ttl("gitlab", "sam.example") > 23 * 3600
@@ -1131,3 +1149,78 @@ def test_handle_probe_still_reads_bluesky_through_this_package(monkeypatch):
     assert states == {"Bluesky": "found"} and rows[0]["url"] == "https://bsky.app/profile/samexample.bsky.social" and rows[0]["followers"] == 10
     assert rows[0]["_avatar"].startswith("https://cdn.bsky.app/")
     assert asyncio.run(hp._bluesky("sam_example")) == ({"Bluesky": "not_asked"}, [])
+
+
+# ---- link-in-bio pages (modules/profiles/linkinbio.py) -------------------------------------
+
+def test_linktree_lists_the_links_out_and_the_accounts_they_name(monkeypatch):
+    calls, pictures = world(monkeypatch, found())
+    lt = by_source(run("SamExample"))["linktree"]            # Linktree names are lower case, whatever was typed
+    assert next(c for c in calls if c.url.host == "linktr.ee").url.path == "/samexample"
+    assert (lt["display_name"], lt["bio"], lt["created"]) == ("Sam Example", "Maps and bread. Invented person for a test fixture.", "2021-08-25T00:56:54Z")
+    # social links first, then the page's links, in order. No mailto, no script address, no
+    # header row, nothing on linktr.ee itself, and nothing on an adult site.
+    assert lt["links"] == ["https://instagram.com/sam.example", "https://github.com/samexample", "https://sam.example.org/blog",
+                           "https://www.youtube.com/watch?v=abc123", "https://mastodon.social/@samexample"]
+    assert "onlyfans" not in json.dumps(lt) and "javascript" not in json.dumps(lt) and "someoneelse" not in json.dumps(lt)
+    accounts = {(a["site"].lower(), a["handle"]) for a in lt["accounts"]}
+    assert {h for _s, h in accounts} == {"sam.example", "samexample"} and len(lt["accounts"]) == 3
+    assert all(a["proof"] == "listed" for a in lt["accounts"]) and lt["stats"] == {"links": 5} and lt["note"] == ""
+    assert any("ugc.production.linktr.ee" in u for u in pictures) and lt["avatar_state"] == "ok"
+
+    # a page that is somebody else's, or holds no page data, is not read
+    data = fx("linktree_found.html")
+    for body in (data.replace('"username": "samexample"', '"username": "somebody"'), "<html><body>Linktree</body></html>", data.replace("__NEXT_DATA__", "__OTHER__")):
+        pf.clear_cache_for_tests()
+        world(monkeypatch, with_source("linktree", page(200, body)))
+        assert run()["sources"]["linktree"]["state"] == "unknown"
+    pf.clear_cache_for_tests()
+    flagged = data.replace('"hasSensitiveContent": false', '"hasSensitiveContent": true')
+    world(monkeypatch, with_source("linktree", page(200, flagged)))
+    assert by_source(run())["linktree"]["note"] == "sensitive content"
+
+
+def test_carrd_reads_the_anchors_that_lead_off_the_site(monkeypatch):
+    calls, _ = world(monkeypatch, found())
+    cd = by_source(run())["carrd"]
+    assert "samexample.carrd.co" in {c.url.host for c in calls}
+    # not the placeholder, not "#top", not Carrd's own site or its own account in the footer
+    assert cd["links"] == ["https://github.com/samexample", "https://x.com/sam_example", "https://friend.carrd.co/"]
+    assert [a["handle"] for a in cd["accounts"]] == ["samexample", "sam_example"] and cd["display_name"] == "Sam's Links"
+    assert cd["avatar_state"] == "none" and cd["bio"] == ""
+
+
+@pytest.mark.parametrize("source", ["beacons", "biolink", "lnkbio"])
+def test_an_unrecorded_service_is_found_only_when_the_page_names_itself(monkeypatch, source):
+    host = HOSTS[source]
+    world(monkeypatch, found())
+    row = by_source(run())[source]
+    assert row["links"] == ["https://github.com/samexample", "https://sam.example.org"] and row["url"] == f"https://{host}/samexample"
+    body = fx("linkinbio_page_handwritten.html").replace("HOST", host)
+    for other in (body.replace("/samexample", "/somebody"), body.replace('rel="canonical"', 'rel="x"').replace('property="og:url"', 'property="x"'),
+                  re.sub(r"<main>.*</main>", "<main></main>", body)):
+        pf.clear_cache_for_tests()
+        world(monkeypatch, with_source(source, page(200, other)))
+        assert run()["sources"][source]["state"] == "unknown"
+
+
+@pytest.mark.parametrize("source", PAGES)
+def test_link_in_bio_states(monkeypatch, source):
+    # The challenge page these services send a server (recorded) is "blocked", never "not found".
+    for status, body, state in ((403, fx("linkinbio_challenge.html"), "blocked"), (200, fx("linkinbio_challenge.html"), "unknown"),
+                                (200, "{\"truncated\": ", "unknown"), (410, "", "not_found"), (302, "", "unknown")):
+        pf.clear_cache_for_tests()
+        world(monkeypatch, with_source(source, page(status, body)))
+        assert run()["sources"][source]["state"] == state, (status, state)
+    pf.clear_cache_for_tests()
+    world(monkeypatch, with_source(source, page(200, "x" * (base.MAX_BODY + 1))))
+    assert run()["sources"][source]["state"] == "failed"
+
+
+@pytest.mark.parametrize("source,handle,ok", [
+    ("linktree", "sam.example_1", True), ("linktree", "sam-example", False), ("linktree", "a" * 31, False),
+    ("carrd", "sam-example", True), ("carrd", "sam.example", False), ("carrd", "-sam", False), ("carrd", "sa", False), ("carrd", "sam_example", False),
+    ("beacons", "sam.example", True), ("beacons", "s", False), ("biolink", "sam_example", True), ("lnkbio", "sam-example", True),
+])
+def test_link_in_bio_handle_rules(source, handle, ok):
+    assert bool(getattr(linkinbio, source).HANDLE_RE.fullmatch(handle)) is ok
