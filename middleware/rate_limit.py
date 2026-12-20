@@ -44,7 +44,7 @@ RATE_LIMITS = {
     # requests each plus canaries and up to 3 pictures, cached for a day. 20 a minute lets three
     # such cases in a row finish; at 10 the second one lost two of its six checks.
     "/api/recon/handle-probe": (20, 60),
-    "/api/recon/profiles": (10, 60),         # 25 keyless profile sources at once (8 of them Mastodon instances): up to 29 requests and one picture per profile, cached for a day
+    "/api/recon/profiles": (10, 60),         # 30 keyless profile sources at once (8 of them Mastodon instances, 5 link-in-bio pages): up to 34 requests and one picture per profile, cached for a day
     "/api/recon/commit-emails": (10, 60),    # one account on GitLab, Codeberg or Gitea.com per click: at most 5 requests, cached for a day
     "/api/recon/adult-check": (10, 60),      # opt-in: up to 7 fetches plus a canary per call, 300 KB each, cached for a day
     "/api/recon/verify-links": (12, 60),     # up to 25 page fetches per call, 300 KB each, cached for a day

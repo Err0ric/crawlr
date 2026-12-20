@@ -1,5 +1,5 @@
 // The three sources that read a record instead of guessing that one exists:
-//   Profile sources     POST /api/recon/profiles          a handle's public record on 25 sites
+//   Profile sources     POST /api/recon/profiles          a handle's public record on 30 sites
 //   Accounts and keys   POST /api/recon/email-accounts    the GitHub account and OpenPGP keys behind an address
 //   GitHub activity     POST /api/recon/github-activity   when an account's public events happen
 // and four lookups that run only on a click, each for one read profile:
@@ -70,7 +70,7 @@ export const PROVENANCE = { record: "site record", self: "self-declared", tool: 
 
 // ---- profile sources -----------------------------------------------------------------------------
 export const PROFILE_SOURCE = "Profile sources";
-export const PROFILE_SOURCE_DESC = "reads the public record for this handle on 25 sites with an open API: name, bio, links, dates and linked accounts";
+export const PROFILE_SOURCE_DESC = "reads the public record for this handle on 30 sites: 25 with an open API (name, bio, links, dates and linked accounts) and five link-in-bio pages (Linktree, Carrd, Beacons, bio.link, lnk.bio), whose links out are listed";
 // id -> [site name, the host a profile address must be on]. The names and hosts are CrawlR's own:
 // a stored case or a case file cannot rename a site or point a profile somewhere else.
 // Mastodon: one source per instance, and the same handle on two instances is two accounts. The
@@ -94,7 +94,11 @@ export const PROFILE_SITES = {
   codeberg: ["Codeberg", "codeberg.org"], bluesky: ["Bluesky", "bsky.app"], wikipedia: ["Wikipedia", "en.wikipedia.org"], gravatar: ["Gravatar", "gravatar.com"],
   codeforces: ["Codeforces", "codeforces.com"], lobsters: ["Lobsters", "lobste.rs"], huggingface: ["Hugging Face", "huggingface.co"],
   launchpad: ["Launchpad", "launchpad.net"], gitea: ["Gitea.com", "gitea.com"],
+  // Link-in-bio pages (modules/profiles/linkinbio.py): a page that lists a person's other accounts.
+  // A Carrd site is a subdomain, {handle}.carrd.co ("sub"), and its address has no path.
+  linktree: ["Linktree", "linktr.ee"], carrd: ["Carrd", "carrd.co", "sub"], beacons: ["Beacons", "beacons.ai"], biolink: ["bio.link", "bio.link"], lnkbio: ["lnk.bio", "lnk.bio"],
 };
+export const LINK_IN_BIO = ["linktree", "carrd", "beacons", "biolink", "lnkbio"];
 export const PROFILE_STATES = ["found", "not_found", "blocked", "rate_limited", "unknown", "failed", "not_asked"];
 // Only "found" and "not_found" say whether the account is there. The rest are unknown.
 export const PROFILE_STATE_WORD = { found: "profile read", not_found: "not found", blocked: "blocked by site", rate_limited: "rate limited", unknown: "could not tell", failed: "failed", not_asked: "not asked" };
@@ -119,8 +123,14 @@ export const PROFILE_NOTE_TEXT = {
 export const profileNoteText = (note) => (typeof note === "string" && Object.hasOwn(PROFILE_NOTE_TEXT, note) ? PROFILE_NOTE_TEXT[note] : "");
 const SITE_BY_NAME = Object.fromEntries(Object.entries(PROFILE_SITES).map(([id, [name]]) => [name.toLowerCase(), id]));
 const SITE_BY_HOST = Object.fromEntries(Object.entries(PROFILE_SITES).map(([id, [, host]]) => [host, id]));
-const onHost = (u, host) => { const x = parseUrl(u); const hn = x ? x.hostname.toLowerCase().replace(/^www\./, "") : ""; return !!x && x.protocol === "https:" && hn === host && x.pathname.replace(/\/+$/, "").length > 0; };
-// Which of the 25 sources a record, a profile or a ledger row is about: its `source` id, else the
+const onHost = (u, host, sub = false) => {
+  const x = parseUrl(u); const hn = x ? x.hostname.toLowerCase().replace(/^www\./, "") : "";
+  if (!x || x.protocol !== "https:" || x.port || x.username || x.password) return false;
+  // A site that gives each page a subdomain: one label in front of the host, and nothing after it.
+  if (sub) return hn.endsWith(`.${host}`) && /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/.test(hn.slice(0, -host.length - 1)) && x.pathname === "/" && !x.search && !x.hash;
+  return hn === host && x.pathname.replace(/\/+$/, "").length > 0;
+};
+// Which of the 30 sources a record, a profile or a ledger row is about: its `source` id, else the
 // host of its address, else its site name. "" when it is none of them. This says which site, not
 // that the row was read: the caller offers a lookup only on a row a source read.
 export function profileSourceId(p) {
@@ -128,7 +138,9 @@ export function profileSourceId(p) {
   if (!isObj(p)) return "";
   if (typeof p.source === "string" && Object.hasOwn(PROFILE_SITES, p.source)) return p.source;
   const url = safeLink(p.url), host = url ? hostOf(url) : "";
-  if (host && Object.hasOwn(SITE_BY_HOST, host) && onHost(url, host)) return SITE_BY_HOST[host];
+  if (host && Object.hasOwn(SITE_BY_HOST, host) && PROFILE_SITES[SITE_BY_HOST[host]][2] !== "sub" && onHost(url, host)) return SITE_BY_HOST[host];
+  const subSite = url ? Object.keys(PROFILE_SITES).find((id) => PROFILE_SITES[id][2] === "sub" && onHost(url, PROFILE_SITES[id][1], true)) : "";
+  if (subSite) return subSite;
   const name = [p.site, p.what].find((x) => typeof x === "string" && Object.hasOwn(SITE_BY_NAME, x.trim().toLowerCase()));
   return !url && name ? SITE_BY_NAME[name.trim().toLowerCase()] : "";
 }
@@ -156,9 +168,9 @@ function askable(p, ok) {
 
 function readProfile(p) {
   if (!isObj(p) || p.state !== "found" || !Object.hasOwn(PROFILE_SITES, p.source)) return null;
-  const [site, host] = PROFILE_SITES[p.source];
+  const [site, host, kind] = PROFILE_SITES[p.source];
   const url = safeLink(p.url);
-  if (!url || !onHost(url, host)) return null;
+  if (!url || !onHost(url, host, kind === "sub")) return null;
   const hash = typeof p.avatar_hash === "string" && HEX16.test(p.avatar_hash) ? p.avatar_hash.toLowerCase() : "";
   const dflt = hash ? p.avatar_default === true : false;
   const stats = {};
