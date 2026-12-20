@@ -19,7 +19,7 @@ import { investigateTiles, writeHistory, boundAvatarHash } from "./present.js";
 import { caseSpellings, checkFromProbe, checkFailed, checkLog, readSpellingChecks, SPELLING_SOURCE } from "./variants.js";
 import { readPhone, phoneTileExtra, readRegion, needsCountry, defaultRegion, PHONE_REGIONS, PHONE_SOURCE, PHONE_SOURCE_DESC, PHONE_NOT_USABLE } from "./phone.js";
 import { buildCaseFile } from "./casefile.js";
-import { readSimilar, readProbe, similarBase, probeStatus, similarBlurb } from "./similar.js";
+import { readSimilar, readProbe, similarBase, probeStatus, readSweep, sweepFromAnswer, sweepList, similarTier, sweepStatus } from "./similar.js";
 import { readPick } from "./identity.js";
 import { readCasework, readSteps, setStep, extendTrail, trailView, selfAuditOn, setSelfAudit, CASEWORK_KEYS } from "./casework.js";
 import { readEmailAccounts, readDeep, readArchive, readArchives, archivable, archiveView, readCommitEmail, readCommitEmails, commitEmailsView, readPostActivity, readPostActivities, postActivityView, readArchiveDiff, readArchiveDiffs, archiveDiffView, COMMIT_EMAILS_SOURCE, POST_ACTIVITY_SOURCE, ARCHIVE_SOURCE, profileSourcesText, emailAccountsText, activityView, DEEP_READERS, PROFILE_SOURCE, PROFILE_SOURCE_DESC, EMAIL_ACCOUNTS_SOURCE, EMAIL_ACCOUNTS_DESC, ACTIVITY_SOURCE } from "./deep.js";
@@ -269,6 +269,8 @@ function adultNotice() {
 // ---- ledger + facts -------------------------------------------------------------
 // Similar handles whose check is in flight (see simCheck), and rows whose archive lookup is.
 const simBusy = new Set();
+// The sweep of the similar handles (see simSweep): in flight, and why the last one did not run.
+let sweepBusy = false, sweepError = { target: "", text: "" };
 const archBusy = new Set();
 // The other lookups made on a click, while in flight: "commit:<row>", "post:<row>", "diff:<row>".
 const lookBusy = new Set();
@@ -319,7 +321,7 @@ function renderLedger(opts = {}) {
   // The adult group says what its count is made of, under its heading.
   // A case the minor guard stopped has one row in that group's place, open, saying why.
   const stopped = adultItems(items).some(isBlockRow);
-  const tiers = nameTierView(ledgerTiers(state.target, state.type, state.collected).map((t) => (t.id === "adult" ? (stopped ? { ...t, open: true, count: "not checked", blurb: NOT_RUN_KINDS.includes(readBlock(state.collected.adultBlock)?.kind) ? NOT_RUN_BLURB : NOT_CHECKED_BLURB } : { ...t, note: adultSummary(adultItems(items)) }) : t.id === "similar" ? { ...t, blurb: similarBlurb(items) }
+  const tiers = nameTierView(ledgerTiers(state.target, state.type, state.collected).map((t) => (t.id === "adult" ? (stopped ? { ...t, open: true, count: "not checked", blurb: NOT_RUN_KINDS.includes(readBlock(state.collected.adultBlock)?.kind) ? NOT_RUN_BLURB : NOT_CHECKED_BLURB } : { ...t, note: adultSummary(adultItems(items)) }) : t.id === "similar" ? { ...t, ...similarTier(items, readSweep(state.collected.similarSweep, similarBase(state.target, state.type)), { busy: sweepBusy, error: sweepError.target === state.target ? sweepError.text : "" }) }
     // After a pick the rows that moved to another person are shown, not folded away.
     : t.id === "different" && ev.identity.picked ? { ...t, open: true } : t)), items);
   renderTiers($("#ledger"), items, tiers, checked(), nothing, { check: (tier) => checker.waiting(tier), pending: state.running ? [...pending.values()] : [], imported: state.imported, handle: state.type === "username" ? state.target.replace(/^@/, "") : "", open });
@@ -808,7 +810,7 @@ function renderHead(meta) {
 // ---- AI panel ---------------------------------------------------------------------
 // Never an adult or dating site: Deep Dive reads the pages it is given (see deepDiveUrls).
 const profileUrls = () => deepDiveUrls(state.collected);
-const hasData = () => Object.entries(state.collected).some(([k, v]) => !["adultMode", "adultBlock", "nameQualifiers", "nameProfiles", "notAnswered", "phoneRegion", "similar", "handleChecks", ...CASEWORK_KEYS].includes(k) && v && (typeof v === "object" ? sourceOutcome(v).state !== "error" : true));
+const hasData = () => Object.entries(state.collected).some(([k, v]) => !["adultMode", "adultBlock", "nameQualifiers", "nameProfiles", "notAnswered", "phoneRegion", "similar", "similarSweep", "handleChecks", ...CASEWORK_KEYS].includes(k) && v && (typeof v === "object" ? sourceOutcome(v).state !== "error" : true));
 
 // What the report will cover, said for the kind of target on screen.
 const AI_PITCH = {
@@ -1246,6 +1248,8 @@ export async function run(targetRaw, typeOverride, opts = {}) {
   // The similar handles checked in the last run of this target are the investigator's work: they
   // are carried into the new run, and every line-up is evaluated again against what it finds.
   const carried = last && last.kind === type ? readSimilar(last.results?.similar, similarBase(target, type)) : {};
+  // So is the answer to "which of them exist": the handles are the same ones.
+  const carriedSweep = last && last.kind === type ? readSweep(last.results?.similarSweep, similarBase(target, type)) : null;
   // So are the pick, the parked and followed steps, the archive answers and the trail. The pick
   // is matched by members again once the profiles are in: if its cluster is gone, the automatic
   // choice stands and the pick is dropped at the end of the run.
@@ -1255,7 +1259,7 @@ export async function run(targetRaw, typeOverride, opts = {}) {
   const hop = opts.pivot === true && opts.from === "case" ? trailFrom(target, type, opts.via) : null;
   if (hop) work.trail = hop;
   if (work.trail && !work.trail.length) delete work.trail;
-  Object.assign(state, { target, type, collected: { ...(block0 ? { adultBlock: block0 } : {}), ...(Object.keys(carried).length ? { similar: carried } : {}), ...work }, ai: null, deepDive: null, historyId: null, cancelled: false, controller: new AbortController(), prev, aiBusy: false, ran: Date.now(), view: "", live: true, imported: false, adultMode: false, adultBlocked: "", minor: mode.minor });
+  Object.assign(state, { target, type, collected: { ...(block0 ? { adultBlock: block0 } : {}), ...(Object.keys(carried).length ? { similar: carried } : {}), ...(carriedSweep ? { similarSweep: carriedSweep } : {}), ...work }, ai: null, deepDive: null, historyId: null, cancelled: false, controller: new AbortController(), prev, aiBusy: false, ran: Date.now(), view: "", live: true, imported: false, adultMode: false, adultBlocked: "", minor: mode.minor });
   store.del(checkKey());
   setRunning(true);
   $("#ledger").innerHTML = ""; $("#notices").innerHTML = ""; $("#emptyState").hidden = true; $("#bySource").hidden = true; $("#bySourceEmpty").hidden = false;
@@ -1437,8 +1441,8 @@ $("#ledger").addEventListener("click", async (e) => {
 
 // ---- similar handles: one handle, on a click ------------------------------------------------
 // "Check" asks CrawlR about one handle close to this one (POST /api/recon/handle-probe: GitHub, the
-// platform check and Bluesky, never Sherlock or Maigret). There is no "check all": one click is
-// one handle. The answer is kept with the case, so opening the case again asks nothing. Whether a
+// platform check and Bluesky, never Sherlock or Maigret). One click here is one
+// handle; which handles have an account at all is the sweep (simSweep, below). The answer is kept with the case, so opening the case again asks nothing. Whether a
 // profile that was read lines up with this case is decided by the identity rules (similar.js),
 // and adding one to the case is the investigator's click, per profile, and can be undone.
 // Loading and the outcome are said through the polite live region, only that row is redrawn while
@@ -1492,7 +1496,35 @@ function simToggle(b, on) {
   if (next) { next.focus({ preventScroll: true }); window.scrollBy(0, next.getBoundingClientRect().top - top); }
   profileLive.textContent = `${p.site} ${variant}: ${probeStatus(variant, on ? "added" : "removed")}`;
 }
+// "Check which exist": one click asks the server which of the offered handles have an account,
+// on ten sites that say "no such account" reliably (POST /api/recon/handle-sweep). Existence
+// only: nothing is read from a profile, and a hit is "an account exists", never "the same
+// person". The server paces the requests and holds each visitor to an allowance; what it could
+// not ask stays behind the toggle, unchecked. The answer is kept with the case.
+async function simSweep(b) {
+  if (!simOk() || sweepBusy || b.getAttribute("aria-disabled") === "true") return;
+  const target = state.target, base = similarBase(state.target, state.type);
+  const asked = sweepList(evidence().items);
+  if (!asked.length) return;
+  sweepBusy = true; sweepError = { target: "", text: "" };
+  b.setAttribute("aria-disabled", "true"); b.textContent = "Checking…";
+  profileLive.textContent = `Asking ten sites which of ${asked.length} similar handles have an account.`;
+  let sweep = null, failed = "";
+  try {
+    sweep = sweepFromAnswer(await post("/api/recon/handle-sweep", { username: base, variants: asked }), asked, base);
+    if (!sweep) failed = "the answer could not be read.";
+  } catch (err) { failed = err.detail || err.message || "the request failed."; }
+  sweepBusy = false;
+  if (state.target !== target) return;
+  if (sweep) { state.collected.similarSweep = sweep; saveHistory(); } else sweepError = { target, text: failed };
+  renderLedger({ keep: true });
+  const sec = $$("#ledger .tier").find((t) => t.dataset.tier === "similar");
+  sec?.querySelector("[data-sim-sweep]")?.focus({ preventScroll: true });
+  profileLive.textContent = sweep ? sweepStatus(evidence().items, sweep) : `The check did not run: ${failed}`;
+}
 $("#ledger").addEventListener("click", (e) => {
+  const all = e.target.closest("[data-sim-sweep]");
+  if (all) return void simSweep(all);
   const check = e.target.closest("[data-sim-check]"), add = e.target.closest("[data-sim-add]"), rm = e.target.closest("[data-sim-remove]");
   if (check) simCheck(check);
   else if (add || rm) simToggle(add || rm, !!add);

@@ -6,12 +6,14 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from core import profile_record, validate
+from core import profile_record, sweep_quota, validate
 from modules.archive_diff import guard_texts as archive_guard_texts, run_archive_diff
 from modules.avatar_hash import MAX_IMAGES, run_avatar_hash
 from modules.commit_emails import SITES as COMMIT_EMAIL_SITES, guard_profile as commit_guard_profile, run_commit_emails
 from modules.github import run_github_deep
+from middleware.observability import client_ip
 from modules.handle_probe import run_handle_probe
+from modules.handle_sweep import MAX_HANDLES as SWEEP_MAX, needs_request as sweep_needs_request, run_handle_sweep
 from modules.link_verify import MAX_LINKS, run_link_verify
 from modules.profile_archive import MAX_URL as ARCHIVE_MAX_URL, check_url as archive_check_url, run_profile_archive
 from modules.profiles import run_profiles
@@ -25,6 +27,11 @@ class GithubDeepRequest(BaseModel):
 
 class HandleProbeRequest(BaseModel):
     username: str = Field(max_length=320)
+
+
+class HandleSweepRequest(BaseModel):
+    username: str = Field(max_length=320)                 # the handle of the case
+    variants: list[str] = Field(min_length=1, max_length=SWEEP_MAX)    # handles close to it, most plausible first
 
 
 class ProfilesRequest(BaseModel):
@@ -101,6 +108,30 @@ async def handle_probe(req: HandleProbeRequest):
     """One similar handle, on a click: GitHub, the platform check and Bluesky, with the
     pictures hashed here. Never Sherlock or Maigret, never an adult or dating site."""
     return await run_handle_probe(validate.username(req.username))
+
+
+@router.post("/handle-sweep")
+async def handle_sweep(req: HandleSweepRequest, request: Request):
+    """Which of a case's similar handles have an account, on a click: ten sites with a reliable
+    "no such account", existence only, nothing read from a profile (modules/handle_sweep.py).
+    Each visitor has an hourly and a daily allowance of handles (core/sweep_quota.py). When it
+    does not cover the whole list, the first handles are checked and the rest come back under
+    `skipped`; when nothing is left the answer is 429 with Retry-After."""
+    own = validate.username(req.username).lower()
+    handles = list(dict.fromkeys(h for h in (validate.username(v).lower() for v in req.variants) if h != own))
+    if not handles:
+        raise HTTPException(status_code=400, detail="Send at least one handle that is not the handle of the case.")
+    visitor = client_ip(request)
+    fresh = sweep_needs_request(handles)
+    granted = sweep_quota.take(visitor, len(fresh))
+    left = sweep_quota.status(visitor)
+    if fresh and not granted:
+        mins = max(1, round(left["retry_after"] / 60))
+        raise HTTPException(status_code=429, headers={"Retry-After": str(left["retry_after"])},
+                            detail=f"You have used the similar handle checks for now. Try again in about {mins} minute{'s' if mins != 1 else ''}.")
+    skipped = set(fresh[granted:])
+    answer = await run_handle_sweep([h for h in handles if h not in skipped])
+    return {**answer, "skipped": [h for h in handles if h in skipped], "quota": left}
 
 
 @router.post("/profiles")

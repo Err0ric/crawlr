@@ -104,6 +104,8 @@ export function parseCaseFile(text) {
   // Whoever made the file chose what is in it. So only a handle this case would offer itself is
   // kept, no profile stays "added" (it can be checked and added again here), and what is kept
   // is marked as coming from the file until it is checked in this browser.
+  // Which similar handles have an account is never taken from a file: it is asked again here.
+  delete results.similarSweep;
   if ("similar" in results) { const sm = importSimilar(results, target, kind); if (Object.keys(sm).length) results.similar = sm; else delete results.similar; }
   // The record sources (profile sources, the accounts and keys behind an address, GitHub
   // activity) are read like a fresh answer: a site is one of the 25 CrawlR asks and its profile
