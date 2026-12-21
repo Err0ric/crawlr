@@ -33,6 +33,9 @@
     ["https://www.manyvids.com/Profile/abc/Sam-Example/", null],
     ["https://www.manyvids.com/Video/123/title", null],
     ["https://example.org/onlyfans.com/samexample", null],
+    ["javascript: void(0);", null],
+    ["mailto:sam@example.org", null],
+    ["https://onlyfans.com:notaport/samexample", null],
     ["", null],
     ["not a url", null]
   ],

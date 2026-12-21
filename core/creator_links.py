@@ -62,9 +62,10 @@ def creator(url) -> dict | None:
     try:
         parts = urlsplit(v)
         host = (parts.hostname or "").lower()
+        # Reading the port is what raises for "javascript: void(0);" and the like.
+        if parts.username or parts.password or parts.port is not None:
+            return None
     except ValueError:
-        return None
-    if parts.username or parts.password or parts.port is not None:
         return None
     host = re.sub(r"^(?:www|m|mobile)\.", "", host)
     segments = [s for s in parts.path.split("/") if s]
