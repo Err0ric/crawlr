@@ -101,7 +101,11 @@ class Linktree:
         stop = _stop(reply)
         if stop:
             return stop
-        found = _NEXT_DATA_RE.search(reply.text)
+        return self.parse(reply.text, name)
+
+    def parse(self, page: str, name: str) -> base.Result:
+        """What a Linktree page says, live or an archived copy of one."""
+        found = _NEXT_DATA_RE.search(page)
         try:
             props = json.loads(found.group(1))["props"]["pageProps"] if found else None
         except (ValueError, KeyError, TypeError):
@@ -145,12 +149,15 @@ class Page:
         stop = _stop(reply)
         if stop:
             return stop
-        _text, hrefs = base.html_text(reply.text)
+        return self.parse(reply.text, name)
+
+    def parse(self, page: str, name: str) -> base.Result:
+        _text, hrefs = base.html_text(page)
         links, accounts = _outbound(hrefs, (self.HOST,), self.HOST.split(".")[0])
-        if not links or not (self.verified or self._names_itself(reply.text, name)):
+        if not links or not (self.verified or self._names_itself(page, name)):
             # A page with nothing on it to follow, or one that does not say it is this handle's.
             return base.UNKNOWN
-        title = _TITLE_RE.search(reply.text)
+        title = _TITLE_RE.search(page)
         return base.Result("found", base.profile(
             self.ID, self.SITE, name, self.address(name), display_name=unescape(title.group(1)) if title else "",
             links=links, accounts=accounts, stats={"links": len(links)}))
