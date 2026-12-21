@@ -14,6 +14,7 @@ from modules.github import run_github_deep
 from middleware.observability import client_ip
 from modules.handle_probe import run_handle_probe
 from modules.handle_sweep import MAX_HANDLES as SWEEP_MAX, needs_request as sweep_needs_request, run_handle_sweep
+from modules.bluesky_history import run_bluesky_history
 from modules.link_hop import MAX_CHECKS as LINK_HOP_MAX, run_link_hop
 from modules.link_pages import MAX_PAGES as LINK_PAGES_MAX, run_link_pages
 from modules.link_verify import MAX_LINKS, run_link_verify
@@ -39,6 +40,10 @@ class HandleSweepRequest(BaseModel):
 class LinkPagesRequest(BaseModel):
     username: str = Field(max_length=320)                 # the handle of the case
     urls: list[str] = Field(min_length=1, max_length=LINK_PAGES_MAX)    # link-in-bio addresses found in its bios
+
+
+class BlueskyHistoryRequest(BaseModel):
+    handle: str = Field(min_length=1, max_length=260)     # a Bluesky handle: name.bsky.social or a domain
 
 
 class LinkHopRequest(BaseModel):
@@ -160,6 +165,14 @@ async def link_pages(req: LinkPagesRequest, request: Request):
     if found:
         profile_record.note(username, "profiles", {"profiles": found})
     return answer
+
+
+@router.post("/bluesky-history")
+async def bluesky_history(req: BlueskyHistoryRequest):
+    """On a click: the handles one Bluesky account has gone by, from the public PLC directory
+    (modules/bluesky_history.py). Bluesky's resolver and plc.directory only; the handle's own
+    server is never contacted."""
+    return await run_bluesky_history(req.handle)
 
 
 @router.post("/link-hop")

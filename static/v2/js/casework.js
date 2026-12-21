@@ -113,4 +113,4 @@ export function readCasework(results, { file = false } = {}) {
 // alone does not make a case file hold results. The answers of the lookups made on a click
 // (archived copies and their comparison, commit emails, post activity) are among them: each was
 // asked by hand for one row, and each is read again through its reader in deep.js.
-export const CASEWORK_KEYS = ["pick", "trail", "nextSteps", "archives", "selfAudit", "commitEmails", "postActivity", "archiveDiffs"];
+export const CASEWORK_KEYS = ["pick", "trail", "nextSteps", "archives", "selfAudit", "commitEmails", "postActivity", "archiveDiffs", "blueskyHistory"];

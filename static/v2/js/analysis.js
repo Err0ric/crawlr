@@ -30,6 +30,7 @@ import { profileCoverage, emailLookupsDown, readEmailAccounts, PROFILE_STATE_WOR
 import { minorGuard, readBlock, isBlocked, adultHost } from "./adult.js";
 import { readSteps, selfAuditOn } from "./casework.js";
 import { isPlatformHost } from "./identity.js";
+import { handleDorks, HOSTILE_SITES } from "./dork.js";
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const list = (arr, n = 4) => arr.slice(0, n).join(", ") + (arr.length > n ? ` and ${arr.length - n} more` : "");
@@ -253,6 +254,19 @@ export function suggestNext(ev, { collected = {}, target = "", type = ev?.type |
   // 5. a site that blocked the check, to open by hand
   const blocked = unverified.concat(accounts.filter((i) => i.tier === "unverified" && i.nofind)).filter((i) => /^Blocked by site/.test(i.meta || "") && i.url && i.link_kind !== "none" && !adultHost(i.url));
   uniq(blocked).slice(0, 2).forEach((i, n) => put({ id: `open:${i.key}`, score: 46 - n * 6, title: `Open ${i.what} by hand`, reason: `${i.what} blocked the check, so this account is unknown, not absent. The address is built from the handle and nothing has checked it.`, action: { kind: "open", url: i.url, link_kind: i.link_kind, label: `Open ${i.what}` } }));
+
+  // 5b. the same sites through a search engine. LinkedIn, Instagram, Facebook and X turn a
+  //     server away, so CrawlR does not ask again: the search is offered as text to copy, never
+  //     as a link, because a search address would carry the handle. And once for link-in-bio
+  //     pages, when the run found none: a search engine has read hosts CrawlR is refused by.
+  if (type === "username" && HANDLE_OK.test(String(target).replace(/^@/, ""))) {
+    const shut = Object.keys(HOSTILE_SITES).filter((k) => blocked.some((i) => i.what === k || String(i.what).startsWith(`${k} (`)));   // the row is "X (Twitter)"
+    const lp = collected.linkPages, noPage = !(lp && typeof lp === "object" && Array.isArray(lp.pages) && lp.pages.some((p) => p && p.state === "found"));
+    for (const [n, d] of handleDorks(target, { sites: shut, linkPages: noPage }).entries()) put({ id: `dork:${d.id}`, score: d.site ? 40 - n * 2 : 30, title: d.site ? `Search ${d.site} for this handle through a search engine` : "Search link-in-bio pages for this handle",
+      reason: d.site ? `${d.site} turns CrawlR away, and asking again would get the same refusal. A search engine has usually read the page. A result is a page to open and read, not a finding. The search is copied as text, so nothing leaves this page until you paste it.`
+        : "No link page was found for this handle on the hosts CrawlR reads, and some hosts refuse it. A search engine may have read one. A page under this handle is not shown to be this person until what it lists lines up with the case. The search is copied as text, so nothing leaves this page until you paste it.",
+      action: { kind: "copy", text: d.query, label: "Copy search" } });
+  }
 
   // 6. reverse confirm: one distinctive value, searched by itself. Offered as text to copy, never
   //    as a link: a search address would carry the value in its query.

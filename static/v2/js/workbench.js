@@ -225,6 +225,15 @@ export function postHtml(it) {
   const est = v.state === "ok" ? (v.estimate ? ` UTC offset estimate ${v.estimate.label}: a hint, not a fact, and never a place.` : " No UTC offset estimate was made.") : "";
   return h`<div class="ev-arch ev-pa ${v.retry ? "unknown" : ""}" data-look="post" tabindex="-1"><b>Post activity</b><span>${v.text}${est}</span>${raw(again)}${raw(open)}</div>`;
 }
+// The handles a Bluesky account has gone by (blueskyHistoryView in deep.js). Each is mono text,
+// never a link: an old handle may belong to somebody else now.
+export function blueskyHtml(it) {
+  const v = it?.blueskyHistory;
+  if (!v) return "";
+  const again = v.retry && it.canBlueskyHistory ? h`<button type="button" class="btn btn-sm" data-bluesky-history="${it.key}" ${it.blueskyBusy ? raw('aria-disabled="true"') : ""}>${it.blueskyBusy ? "Asking…" : "Try again"}<span class="sr-only">: Bluesky handle history of ${it.what}</span></button>` : "";
+  const row = (r) => h`<li class="ce-row"><span class="ce-main"><span class="ce-addr">${r.handle}</span><span class="ed-prov">${r.current ? "current" : "earlier"}</span></span><span class="ce-how">${r.span}</span></li>`;
+  return h`<div class="ev-arch ev-ce ${v.retry ? "unknown" : ""}" data-look="bluesky" tabindex="-1"><b>Bluesky handle history</b><span>${v.text}</span>${raw(again)}${v.rows.length ? raw(h`<ul class="ce-list" aria-label="Handles of the Bluesky account ${v.handle}">${raw(v.rows.map(row).join(""))}</ul><p class="ce-note">${v.note}</p>`) : ""}</div>`;
+}
 export function evWhat(it) {
   if (it.sim) return simWhat(it);
   // An adult or dating site row carries the site's initials as its mark. Never an image.
@@ -234,7 +243,7 @@ export function evWhat(it) {
   const state = checkText(it);
   const head = name + (it.card?.handle ? h`<span class="ev-handle">${it.card.handle}</span>` : "") + (it.isNew ? '<span class="tag violet">new</span>' : "") + labelled + more
     + (state ? h`<span class="lk-state ${CHECK_CLS[it.check] || ""}">${state}</span>` : "");
-  const hint = (it.hint ? h`<span class="ev-hint"><b>How to check</b> ${it.hint}</span>` : "") + archHtml(it) + commitHtml(it) + postHtml(it);
+  const hint = (it.hint ? h`<span class="ev-hint"><b>How to check</b> ${it.hint}</span>` : "") + archHtml(it) + commitHtml(it) + postHtml(it) + blueskyHtml(it);
   // An evidence card: the title line, then only what a source read (facts, a bio excerpt), or a
   // plain statement of what kind of check found the row, then why it sits in this group.
   if (it.card) {
@@ -273,7 +282,8 @@ const archAct = (it) => (it.archive && (!it.archive.view || it.archive.view.retr
 // on a click. Once the site answered, the answer is on the row and the button is gone; "Try again"
 // for an answer that is unknown sits in the answer itself.
 const lookBtn = (it, attr, label, busy) => h`<button type="button" class="btn btn-sm ev-act" ${raw(attr)}="${it.key}" ${busy ? raw('aria-disabled="true"') : ""}>${busy ? "Asking…" : label}<span class="sr-only">: ${it.what}</span></button>`;
-const lookAct = (it) => (it.canCommitEmails && !it.commitEmails ? lookBtn(it, "data-commit-emails", "Commit emails", it.commitBusy) : "") + (it.canPostActivity && !it.postActivity ? lookBtn(it, "data-post-activity", "Post activity", it.postBusy) : "");
+const lookAct = (it) => (it.canCommitEmails && !it.commitEmails ? lookBtn(it, "data-commit-emails", "Commit emails", it.commitBusy) : "") + (it.canPostActivity && !it.postActivity ? lookBtn(it, "data-post-activity", "Post activity", it.postBusy) : "")
+  + (it.canBlueskyHistory && !it.blueskyHistory ? lookBtn(it, "data-bluesky-history", it.canBlueskyHistory.lead ? "Bluesky handle?" : "Handle history", it.blueskyBusy) : "");
 // A lead can be parked ("not now"): it stays listed, marked, and is not suggested again.
 const stepAct = (it) => (it.tier === "lead" && it.action ? (it.step ? h`<span class="tag">${it.step}</span>` : "") + (it.step === "followed" ? "" : h`<button type="button" class="btn btn-sm btn-ghost ev-act" data-step-${it.step === "parked" ? "back" : "park"}="${it.key}" data-step-title="${it.action.label === "Open in Recon" ? `Open ${it.action.value} in Recon` : `Investigate ${it.action.value}`}">${it.step === "parked" ? "Bring back" : "Not now"}<span class="sr-only">: ${it.action.value}</span></button>`) : "");
 const viaAttrs = (a, id) => raw([a.type ? h`data-pivot-type="${a.type}"` : "", a.via ? h`data-via="${a.via}"` : "", a.source ? h`data-via-source="${a.source}"` : "", id ? h`data-step="${id}"` : ""].filter(Boolean).join(" "));
