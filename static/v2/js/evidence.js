@@ -68,7 +68,7 @@ import { readProfileSources, readEmailAccounts, readActivity, readDeep, profileD
   MASTODON_INSTANCES, unclaimedProfile, profileNoteText, NOT_ACTIVE_NOTE,
   readCommitEmails, commitEmailsFor, commitEmailsView, commitEmailLeads, commitEmailsMarkdown, commitEmailsForAi, COMMIT_EMAILS_SOURCE,
   readPostActivities, postActivityFor, postActivityView, postActivityLabel, postActivityMarkdown, postActivityForAi, compareOffsets, POST_ACTIVITY_SOURCE,
-  readArchiveDiffs, archiveDiffPairs, archiveDiffView, archiveDiffLeads, archiveDiffMarkdown, archiveDiffTexts } from "./deep.js";
+  linkPageLeads, LINK_PAGES_SOURCE, safeLink, readArchiveDiffs, archiveDiffPairs, archiveDiffView, archiveDiffLeads, archiveDiffMarkdown, archiveDiffTexts } from "./deep.js";
 import { assessCase, suggestNext, factHow, analysisMarkdown, analysisForAi } from "./analysis.js";
 import { trailView, trailText, trailMarkdown, selfAuditOn } from "./casework.js";
 import { selfAudit, selfAuditMarkdown } from "./selfaudit.js";
@@ -519,11 +519,13 @@ export function collectProfiles(collected, target, type = inferType(collected, t
     if (r.state !== "found") continue;
     // Reddit's record carries more than a name: a bio, the day the account was made, karma and a picture.
     const bio = cleanBio(r.bio, false);
-    const p = put(r.platform, "Platform check", { url: r.url, name: r.display_name, evidence: r.evidence, bio, created: r.created, karma: r.karma, image: r.avatar_url, note: r.note === "suspended" ? "suspended" : "" });
+    const p = put(r.platform, "Platform check", { url: r.url, name: r.display_name, evidence: r.evidence, bio, created: r.created, karma: r.karma, image: r.avatar_url, note: r.note === "suspended" ? "suspended" : "", siteNote: r.private === true ? "private" : "", links: Array.isArray(r.links) ? r.links.slice(0, 6).map(safeLink).filter((u) => u && !adultHost(u)) : [] });
     nameFact(p, "Name", r.display_name, r.platform, r.url);
     fact(p, "Bio", bio.slice(0, 160), r.platform, r.url);
     fact(p, "Active since", /^\d{4}-\d{2}-\d{2}/.test(String(r.created || "")) ? String(r.created).slice(0, 10) : "", r.platform, r.url);
     for (const u of urlsIn(bio)) lead(p, "url", u, `${r.platform} bio`);
+    // The links under the bio (Instagram, Threads, TikTok). A private account shows them too.
+    for (const u of Array.isArray(r.links) ? r.links.slice(0, 6).map(safeLink).filter(Boolean) : []) if (!adultHost(u)) lead(p, "url", u, `${r.platform} bio link`);
   }
 
   // Avatar hashes, when the comparison ran.
@@ -1006,7 +1008,7 @@ export function buildEvidence(collected, target, typeArg) {
   // --- leads --------------------------------------------------------------------------
   if (person) {
     const urls = new Set([...accounts.values()].map((a) => linkParts(a.srcUrl || a.url)?.key).filter(Boolean));
-    for (const l of buildLeads(c, target, type, profiles, rel, urls, [...(type === "email" ? emailAccountLeads(c.emailAccounts, target) : []), ...rowLeads])) items.push(l);
+    for (const l of buildLeads(c, target, type, profiles, rel, urls, [...(type === "email" ? emailAccountLeads(c.emailAccounts, target) : []), ...rowLeads, ...(type === "username" ? linkPageLeads(c.linkPages).map((l) => ({ kind: l.kind, value: l.value, from: l.from, source: LINK_PAGES_SOURCE, tied: false })) : [])])) items.push(l);
   }
 
   for (const it of items) if (it.sources) {

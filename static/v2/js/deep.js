@@ -45,7 +45,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[
 const when = (v) => (typeof v === "string" && ISO.test(v.trim()) ? v.trim() : "");
 export const dayOf = (v) => when(v).slice(0, 10);
 // An address that may be shown as a link: http(s), no credentials, bounded, never an adult or dating site.
-const safeLink = (u) => { const s = typeof u === "string" ? u.trim() : ""; const x = s && s.length <= 300 ? parseUrl(s) : null; return x && !x.username && !x.password && !adultHost(s) ? s : ""; };
+export const safeLink = (u) => { const s = typeof u === "string" ? u.trim() : ""; const x = s && s.length <= 300 ? parseUrl(s) : null; return x && !x.username && !x.password && !adultHost(s) ? s : ""; };
 const email = (v) => (typeof v === "string" && v.length <= 254 && EMAIL.test(v.trim()) ? v.trim().toLowerCase() : "");
 const errorOf = (raw) => ({ error: line(raw.error, 300) || "The source failed.", error_code: line(raw.error_code, 40) || "request_failed", error_detail: line(raw.error_detail, 300) });
 const failed = (d) => !!(d && (d.error || d.error_code));
@@ -119,6 +119,7 @@ export const PROFILE_NOTE_TEXT = {
   organization: "An organization, not a person.",
   admin: "The site lists this account as an administrator.",
   moderator: "The site lists this account as a moderator.",
+  private: "A private account. Its bio and the links under it are public; its posts are not.",
 };
 export const profileNoteText = (note) => (typeof note === "string" && Object.hasOwn(PROFILE_NOTE_TEXT, note) ? PROFILE_NOTE_TEXT[note] : "");
 const SITE_BY_NAME = Object.fromEntries(Object.entries(PROFILE_SITES).map(([id, [name]]) => [name.toLowerCase(), id]));
@@ -1157,10 +1158,93 @@ export function archiveDiffTexts(d) {
   return chunks.map((bio) => ({ source: ARCHIVE_SOURCE, url, bio }));
 }
 
+// ---- link-in-bio pages named in a bio ------------------------------------------------------------
+// POST /api/recon/link-pages. A bio often carries the address of the holder's link-in-bio page,
+// under a handle of their choosing. The run reads the pages its profiles name (at most
+// LINK_PAGES_MAX, the five services' own hosts only) and lists what each links to as leads.
+// Nothing a page links to is followed without a click.
+export const LINK_PAGES_SOURCE = "Link-in-bio pages";
+export const LINK_PAGES_MAX = 4;
+// The link-in-bio page an address names: { id, handle, url, key }, or null for any other address.
+export function linkPageOf(u) {
+  const raw = typeof u === "string" ? u.trim() : "";
+  const url = safeLink(/^https?:\/\//i.test(raw) ? raw.replace(/^http:/i, "https:") : raw && !/[\s:]/.test(raw) ? `https://${raw}` : "");
+  const x = url ? parseUrl(url) : null;
+  if (!x || adultHost(url)) return null;
+  const clean = `https://${x.hostname.toLowerCase().replace(/^www\./, "")}${x.pathname.replace(/\/+$/, "")}`;
+  for (const id of LINK_IN_BIO) {
+    const [, host, kind] = PROFILE_SITES[id];
+    if (kind === "sub") { if (onHost(`${clean}/`, host, true)) { const handle = parseUrl(clean).hostname.slice(0, -host.length - 1); return { id, handle, url: `${clean}/`, key: `${id}:${handle}` }; } continue; }
+    const seg = x.pathname.split("/").filter(Boolean);
+    if (onHost(clean, host) && seg.length === 1 && /^@?[A-Za-z0-9][A-Za-z0-9._-]{0,29}$/.test(seg[0])) { const handle = seg[0].replace(/^@/, "").toLowerCase(); return { id, handle, url: `https://${host}/${handle}`, key: `${id}:${handle}` }; }
+  }
+  return null;
+}
+// A link-in-bio address typed into a bio with no scheme in front.
+const BARE_LINK_PAGE = /(?:^|[^\w@/.-])((?:linktr\.ee|beacons\.ai|bio\.link|lnk\.bio)\/[A-Za-z0-9._-]{1,60}|[a-z0-9-]{1,60}\.carrd\.co)(?![\w-])/gi;
+// The pages a run asks for: [{ url, key, from }] from the links and bios its sources returned,
+// in the order found. `handle`: the case's own handle, whose pages the profile sources asked already.
+export function linkPageCandidates(texts, handle = "") {
+  const own = String(handle ?? "").replace(/^@/, "").toLowerCase(), out = new Map();
+  for (const t of Array.isArray(texts) ? texts : []) {
+    if (!isObj(t)) continue;
+    const bio = typeof t.bio === "string" ? t.bio : "";
+    const found = [...list(t.links, 20), ...(bio.match(/\bhttps?:\/\/[^\s<>"')\]]+/gi) || []), ...[...bio.matchAll(BARE_LINK_PAGE)].map((m) => m[1])];
+    for (const u of found) { const pg = linkPageOf(typeof u === "string" ? u.replace(/[.,;:!?]+$/, "") : ""); if (pg && pg.handle !== own && !out.has(pg.key)) out.set(pg.key, { url: pg.url, key: pg.key, from: line(t.site, 60) }); }
+  }
+  return [...out.values()].slice(0, LINK_PAGES_MAX);
+}
+// The answer: { pages: [{ url, source, site, handle, state, profile?, note?, retry_after?, error fields }] }.
+// A page is kept only on one of the five services, at the address that service gives the handle.
+export const readLinkPages = memo((raw) => {
+  if (failed(raw)) return errorOf(raw);
+  if (!isObj(raw) || !Array.isArray(raw.pages)) return null;
+  const pages = [], seen = new Set();
+  for (const p of raw.pages.slice(0, LINK_PAGES_MAX * 2)) {
+    if (!isObj(p) || !LINK_IN_BIO.includes(p.source) || !PROFILE_STATES.includes(p.state)) continue;
+    const pg = linkPageOf(p.url);
+    if (!pg || pg.id !== p.source || seen.has(pg.key)) continue;
+    const profile = p.state === "found" ? readProfile(isObj(p.profile) ? { ...p.profile, state: "found" } : null) : null;
+    const state = p.state === "found" && (!profile || linkPageOf(profile.url)?.key !== pg.key) ? "unknown" : p.state;
+    seen.add(pg.key);
+    pages.push({ url: pg.url, source: pg.id, site: PROFILE_SITES[pg.id][0], handle: pg.handle, state, ...(state === "found" ? { profile } : {}), ...(line(p.note, 200) ? { note: line(p.note, 200) } : {}),
+      ...(state === "failed" || state === "rate_limited" ? { error: line(p.error, 200), error_code: line(p.error_code, 40), error_detail: line(p.error_detail, 200) } : {}), ...(state === "rate_limited" && int(p.retry_after) ? { retry_after: Math.min(int(p.retry_after), 86400) } : {}) });
+  }
+  return { pages };
+});
+// "2 pages read (Carrd, Beacons), 1 did not answer (Linktree blocked by site)"
+export function linkPagesText(d) {
+  const r = readLinkPages(d);
+  if (!r || failed(r)) return "";
+  const asked = r.pages.filter((p) => p.state !== "not_asked"), read = asked.filter((p) => p.state === "found"), gone = asked.filter((p) => p.state === "not_found"), down = asked.filter((p) => p.state !== "found" && p.state !== "not_found");
+  return [read.length ? `${plural(read.length, "page")} read (${read.map((p) => p.site).join(", ")})` : "", gone.length ? `${gone.length} not found` : "", down.length ? `${down.length} did not answer (${down.map((p) => `${p.site} ${PROFILE_STATE_WORD[p.state]}`).join(", ")})` : ""].filter(Boolean).join(", ");
+}
+// What the read pages lead to: [{ kind: "url" | "handle", value, from, page }]. An account a page
+// lists is a link to that account. It says the page lists it, not that the same person holds it.
+export function linkPageLeads(d) {
+  const r = readLinkPages(d), out = [];
+  if (!r || failed(r)) return out;
+  for (const p of r.pages) {
+    if (p.state !== "found") continue;
+    const from = `listed on the ${p.site} page ${p.url.replace(/^https:\/\//, "").replace(/\/$/, "")}`;
+    const seen = new Set();
+    for (const u of [...p.profile.accounts.map((a) => a.url), ...p.profile.links]) if (!adultHost(u) && !seen.has(u.toLowerCase())) { seen.add(u.toLowerCase()); out.push({ kind: "url", value: u, from, page: p.url }); }
+    // The handle an account goes by there is a handle to look up, on a click.
+    for (const a of p.profile.accounts) if (a.handle && !adultHost(a.url) && !seen.has(`@${a.handle.toLowerCase()}`)) { seen.add(`@${a.handle.toLowerCase()}`); out.push({ kind: "handle", value: a.handle, from: `the ${a.site} account ${from}`, page: p.url }); }
+  }
+  return out;
+}
+// The pages as rows for the Sources card: [{ site, url, state, word, count }].
+export function linkPagesView(d) {
+  const r = readLinkPages(d);
+  if (!r || failed(r)) return [];
+  return r.pages.map((p) => ({ site: p.site, url: p.url, state: p.state, word: p.state === "found" ? `${plural(new Set([...p.profile.accounts.map((a) => a.url), ...p.profile.links]).size, "link")} listed` : PROFILE_STATE_WORD[p.state], name: p.state === "found" ? p.profile.name : "" }));
+}
+
 // ---- case files and history ---------------------------------------------------------------------------
 // The keys as a case may carry them. A value that is not a readable answer is dropped;
 // a failure is kept as a failure, so the source stays "unknown" and never becomes "not found".
-export const DEEP_READERS = { profiles: readProfileSources, emailAccounts: readEmailAccounts, githubActivity: readActivity, archives: readArchives, commitEmails: readCommitEmails, postActivity: readPostActivities, archiveDiffs: readArchiveDiffs };
+export const DEEP_READERS = { profiles: readProfileSources, emailAccounts: readEmailAccounts, githubActivity: readActivity, archives: readArchives, commitEmails: readCommitEmails, postActivity: readPostActivities, archiveDiffs: readArchiveDiffs, linkPages: readLinkPages };
 export function readDeep(results) {
   if (!isObj(results)) return results;
   const out = { ...results };

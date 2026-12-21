@@ -14,6 +14,7 @@ from modules.github import run_github_deep
 from middleware.observability import client_ip
 from modules.handle_probe import run_handle_probe
 from modules.handle_sweep import MAX_HANDLES as SWEEP_MAX, needs_request as sweep_needs_request, run_handle_sweep
+from modules.link_pages import MAX_PAGES as LINK_PAGES_MAX, run_link_pages
 from modules.link_verify import MAX_LINKS, run_link_verify
 from modules.profile_archive import MAX_URL as ARCHIVE_MAX_URL, check_url as archive_check_url, run_profile_archive
 from modules.profiles import run_profiles
@@ -32,6 +33,11 @@ class HandleProbeRequest(BaseModel):
 class HandleSweepRequest(BaseModel):
     username: str = Field(max_length=320)                 # the handle of the case
     variants: list[str] = Field(min_length=1, max_length=SWEEP_MAX)    # handles close to it, most plausible first
+
+
+class LinkPagesRequest(BaseModel):
+    username: str = Field(max_length=320)                 # the handle of the case
+    urls: list[str] = Field(min_length=1, max_length=LINK_PAGES_MAX)    # link-in-bio addresses found in its bios
 
 
 class ProfilesRequest(BaseModel):
@@ -132,6 +138,21 @@ async def handle_sweep(req: HandleSweepRequest, request: Request):
     skipped = set(fresh[granted:])
     answer = await run_handle_sweep([h for h in handles if h not in skipped])
     return {**answer, "skipped": [h for h in handles if h in skipped], "quota": left}
+
+
+@router.post("/link-pages")
+async def link_pages(req: LinkPagesRequest, request: Request):
+    """The link-in-bio pages named in the bios of a case's profiles (modules/link_pages.py):
+    the five services' own hosts only, one request per page, the links on a page returned and
+    not followed. Any other address is answered "not_asked"."""
+    profile_record.bind(getattr(request.state, "run_session", ""))
+    username = validate.username(req.username)
+    answer = await run_link_pages([u[:400] for u in req.urls])
+    # What these pages say is text about the case's handle: the minor guard reads it too.
+    found = [p["profile"] for p in answer["pages"] if p.get("profile")]
+    if found:
+        profile_record.note(username, "profiles", {"profiles": found})
+    return answer
 
 
 @router.post("/profiles")

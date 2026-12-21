@@ -625,12 +625,39 @@ const AD = (x = {}) => ({
   // the map, case files and History
   const m = D.readArchiveDiffs({ "acct:codeberg": AD(), "acct:gitlab": { ...AD({ state: "failed", error: "x", error_code: "timeout" }), url: "https://gitlab.com/samexample" }, "acct:adult": { ...AD(), url: "https://www.pornhub.com/users/a" }, "acct:hn": { ...AD(), url: "https://news.ycombinator.com/user?id=samexample" }, "acct:nourl": { state: "ok" }, "x": AD(), "acct:t": "text" });
   ok(Object.keys(m).join() === "acct:codeberg,acct:gitlab" && m["acct:gitlab"].state === "failed" && D.readArchiveDiffs(m) === m && JSON.stringify(D.readArchiveDiffs(clone(m))) === JSON.stringify(m), "the map keeps account rows whose address may be looked up, a failure stays a failure, and reading it again changes nothing");
-  ok(Object.keys(D.DEEP_READERS).join() === "profiles,emailAccounts,githubActivity,archives,commitEmails,postActivity,archiveDiffs", "the three new keys are read wherever a case is opened");
+  ok(Object.keys(D.DEEP_READERS).join() === "profiles,emailAccounts,githubActivity,archives,commitEmails,postActivity,archiveDiffs,linkPages", "the three new keys are read wherever a case is opened");
   const deep = D.readDeep({ commitEmails: { "acct:codeberg": CE(), "acct:x": { site: "evil" } }, postActivity: { "acct:fosstodon.org": PA(), "bad": PA() }, archiveDiffs: { "acct:codeberg": AD() }, other: 1 });
   ok(Object.keys(deep.commitEmails).join() === "acct:codeberg" && Object.keys(deep.postActivity).join() === "acct:fosstodon.org" && deep.archiveDiffs["acct:codeberg"].from.url.startsWith("https://web.archive.org/web/2019") && deep.other === 1 && !("commitEmails" in D.readDeep({ commitEmails: "text" })) && !("archiveDiffs" in D.readDeep({ archiveDiffs: [1] })), "History reads them through their readers, and drops what is not a map");
   const file = JSON.stringify(buildCaseFile({ mode: "investigate", target: H, type: "username", ran: 1700000000000, collected: { ...U.collected, commitEmails: { "acct:codeberg": { ...CE(), profile_url: "https://evil.example/samexample" } }, postActivity: { "acct:hackernews": PA({ site: "hackernews", estimate: { ...PA().estimate, label: "Lives in Lisbon" } }) }, archiveDiffs: { "acct:codeberg": { ...AD(), from: side("2019-03-04T05:06:07Z", { title: "<script>x</script>" }) } } } }));
   const pf = parseCaseFile(file);
   ok(pf.ok && pf.entry.results.commitEmails["acct:codeberg"].state === "unknown" && pf.entry.results.commitEmails["acct:codeberg"].emails.length === 0 && pf.entry.results.postActivity["acct:hackernews"].estimate.label === "UTC-3 to UTC+2" && pf.entry.results.archiveDiffs["acct:codeberg"].from.url === r.from.url && !/evil\.example|Lives in|<script>x<\/script>","text_lines":0/.test(JSON.stringify([pf.entry.results.commitEmails, pf.entry.results.postActivity, pf.entry.results.archiveDiffs])), "a case file's three new keys go through the same readers: a 'found' with nothing behind it is unknown, a place is not kept, a snapshot is rebuilt");
+}
+
+// ---- link-in-bio pages named in a bio ----------------------------------------------------
+{
+  const of = (u) => D.linkPageOf(u)?.key || "";
+  ok(of("https://linktr.ee/SamDraws") === "linktree:samdraws" && of("linktr.ee/samdraws") === "linktree:samdraws" && of("http://www.beacons.ai/samdraws/") === "beacons:samdraws" && of("https://samexample.carrd.co") === "carrd:samexample" && of("bio.link/samdraws") === "biolink:samdraws" && of("https://lnk.bio/samdraws") === "lnkbio:samdraws", "the five services' pages are recognised, with or without a scheme");
+  ok(["https://github.com/samexample", "https://linktr.ee/", "https://linktr.ee/a/b", "https://evil.example/linktr.ee/sam", "https://linktr.ee.evil.example/sam", "https://samexample.carrd.co/page", "https://user:pw@linktr.ee/sam", "javascript:alert(1)", "", null, 7].every((u) => D.linkPageOf(u) === null), "any other address is not a page");
+  const cand = D.linkPageCandidates([
+    { site: "Instagram", bio: "art. linktr.ee/samdraws, mail me", links: ["https://beacons.ai/samdraws", "https://linktr.ee/samexample", "https://github.com/samexample"] },
+    { site: "TikTok", bio: "see https://samdraws.carrd.co/ and https://LINKTR.EE/samdraws and samexample.carrd.co", links: null }, null, "x",
+  ], "@SamExample");
+  ok(cand.map((x) => `${x.key}<${x.from}`).join() === "beacons:samdraws<Instagram,linktree:samdraws<Instagram,carrd:samdraws<TikTok", "pages come from bio links and from the bio's text, once each, and the case's own handle is left to the profile sources");
+  ok(D.linkPageCandidates([{ site: "X", bio: "", links: Array.from({ length: 9 }, (_, i) => `https://beacons.ai/sam${i}`) }], "sam").length === D.LINK_PAGES_MAX && D.linkPageCandidates(null).length === 0, "never more than the cap");
+  const prof = { source: "beacons", site: "Beacons", handle: "samdraws", url: "https://beacons.ai/samdraws", display_name: "Sam Draws", accounts: [{ site: "GitHub", handle: "samexample2", url: "https://github.com/samexample2", proof: "listed" }], links: ["https://github.com/samexample2", "https://samexample.dev/about", "https://www.pornhub.com/users/x"] };
+  const raw = { pages: [
+    { url: "https://beacons.ai/samdraws", source: "beacons", site: "<b>", handle: "samdraws", state: "found", profile: prof },
+    { url: "https://linktr.ee/samdraws", source: "linktree", state: "blocked" },
+    { url: "https://lnk.bio/samdraws", source: "lnkbio", state: "rate_limited", retry_after: 120, error: "Rate limited", error_code: "rate_limited" },
+    { url: "https://bio.link/other", source: "biolink", state: "found", profile: { ...prof, source: "biolink", url: "https://bio.link/someoneelse" } },
+    { url: "https://github.com/samexample", source: "github", state: "found" }, { url: "https://beacons.ai/samdraws", source: "beacons", state: "not_found" }, { url: "https://beacons.ai/x", source: "beacons", state: "nonsense" }, "text",
+  ] };
+  const r = D.readLinkPages(raw);
+  ok(r.pages.map((p) => `${p.source}:${p.state}`).join() === "beacons:found,linktree:blocked,lnkbio:rate_limited,biolink:unknown" && r.pages[0].site === "Beacons" && r.pages[2].retry_after === 120 && !("profile" in r.pages[1]), "a page is kept on its own service at its own address, a found page whose profile is another page's is unknown, and a refusal stays a refusal");
+  ok(D.readLinkPages(r) === r && JSON.stringify(D.readLinkPages(clone(r))) === JSON.stringify(r) && D.readLinkPages({ pages: "x" }) === null && D.readLinkPages({ error: "x", error_code: "timeout" }).error_code === "timeout", "reading it again changes nothing, and a failure stays a failure");
+  ok(D.linkPagesText(raw) === "1 page read (Beacons), 3 did not answer (Linktree blocked by site, lnk.bio rate limited, bio.link could not tell)", "the run log says which pages were read and which did not answer");
+  const leads = D.linkPageLeads(raw);
+  ok(leads.map((l) => `${l.kind}:${l.value}`).join() === "url:https://github.com/samexample2,url:https://samexample.dev/about,handle:samexample2" && leads.every((l) => /listed on the Beacons page beacons\.ai\/samdraws$/.test(l.from)) && D.linkPageLeads({ pages: [raw.pages[1]] }).length === 0, "a read page's links and the handles of its accounts are leads, once each, never an adult site, and a page that was not read gives none");
 }
 
 if (bad) { console.log(`${bad} of ${n} record source checks failed`); process.exit(1); }

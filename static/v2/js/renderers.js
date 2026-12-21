@@ -5,7 +5,7 @@ import { classifyLink, applyCheck, evidenceUrl, CHECK_TEXT, askedAsText } from "
 import { readNameResult, DIRECTORIES, NAME_NOTICE, NAME_SOURCE } from "./names.js";
 import { isAdultRow, adultListHtml, adultCounts, adultCheckText, adultFound, ADULT_SOURCE } from "./adult.js";
 import { phoneView, phoneSourceRows, PHONE_SOURCE, OWNER_NOTE, AREA_NOTE, PORTED_NOTE } from "./phone.js";
-import { unclaimedProfile, profileNoteText, readProfileSources, readEmailAccounts, profileCoverage, emailLookupsDown, lookupName, commitNames, activityView, dayOf, PROFILE_SOURCE, PROOF_TEXT, EMAIL_ACCOUNTS_SOURCE, ACTIVITY_SOURCE, HOW_TEXT, SELF_DECLARED_NOTE, KEY_NOTE } from "./deep.js";
+import { linkPagesView, LINK_PAGES_SOURCE, unclaimedProfile, profileNoteText, readProfileSources, readEmailAccounts, profileCoverage, emailLookupsDown, lookupName, commitNames, activityView, dayOf, PROFILE_SOURCE, PROOF_TEXT, EMAIL_ACCOUNTS_SOURCE, ACTIVITY_SOURCE, HOW_TEXT, SELF_DECLARED_NOTE, KEY_NOTE } from "./deep.js";
 
 // A profile link in a card carries the same link kind as its ledger row: a URL the source read
 // is solid, a templated one is marked unverified, a homepage is plain text. `checks` is the
@@ -105,6 +105,17 @@ export const activityHtml = (d) => activityViewHtml(activityView(d));
 // What the Profile sources card says beside a record Launchpad made by itself.
 const UNCLAIMED_CARD = "a record the site made by itself for a name in an imported bug, translation or package. Not an account anybody claimed.";
 const CARDS = {
+  // The link-in-bio pages the case's bios name: one line per page, with what it answered. A page
+  // that was blocked or failed is unknown, and its address stays a lead to open by hand.
+  linkPages: (d) => {
+    const rows = linkPagesView(d);
+    if (!rows.length) return "";
+    const nRead = rows.filter((r) => r.state === "found").length, down = rows.filter((r) => r.state !== "found" && r.state !== "not_found").length;
+    return card(LINK_PAGES_SOURCE, tag(`${fmtNum(nRead)} read`, nRead ? "ok" : "") + (down ? " " + tag(`${fmtNum(down)} did not answer`, "warn") : ""),
+      h`<p class="muted small">Pages named in the bios of the profiles this run read. One request to each page.</p>`
+      + list(rows.map((r) => li(h`${raw(r.state === "found" ? read(r.url, r.site) : r.state === "not_found" ? esc(r.site) : link(r.url, r.site, "", { kind: classifyLink({ url: r.url, want: "templated_unverified" }).link_kind }))}${r.name ? raw(h` · ${r.name}`) : ""} <span class="dim small">${r.url.replace(/^https:\/\//, "").replace(/\/$/, "")} · ${r.word}</span>`)))
+      + h`<p class="muted small">What a page lists is under Leads. A page lists accounts its holder chose to show; that is not proof the same person holds them. Blocked, rate limited and failed are unknown, not absent.</p>`);
+  },
   // One line per profile that was read, then every site by what it answered. A site that was
   // blocked, rate limited or failed is unknown, and is never listed under "not found".
   profiles: (d) => {
@@ -337,5 +348,5 @@ function githubDeepBody(dp) {
   ]);
 }
 
-const TITLES = { profiles: PROFILE_SOURCE, emailAccounts: EMAIL_ACCOUNTS_SOURCE, githubActivity: ACTIVITY_SOURCE, nameResult: NAME_SOURCE, adultCheck: ADULT_SOURCE, linkCheck: "Link check", githubDeep: "GitHub details", avatarHash: "Avatar comparison", sherlock: "Sherlock", maigret: "Maigret", holehe: "Holehe", platformCheck: "Platform check", hibp: "Breaches", github: "GitHub", gravatar: "Gravatar", enricher: "Profile enrichment", profileScrape: "Scraped profiles", harvester: "Domain harvest", hunter: "Hunter.io", hash: "Hash lookup", phone: "Phone lookup" };
+const TITLES = { linkPages: LINK_PAGES_SOURCE, profiles: PROFILE_SOURCE, emailAccounts: EMAIL_ACCOUNTS_SOURCE, githubActivity: ACTIVITY_SOURCE, nameResult: NAME_SOURCE, adultCheck: ADULT_SOURCE, linkCheck: "Link check", githubDeep: "GitHub details", avatarHash: "Avatar comparison", sherlock: "Sherlock", maigret: "Maigret", holehe: "Holehe", platformCheck: "Platform check", hibp: "Breaches", github: "GitHub", gravatar: "Gravatar", enricher: "Profile enrichment", profileScrape: "Scraped profiles", harvester: "Domain harvest", hunter: "Hunter.io", hash: "Hash lookup", phone: "Phone lookup" };
 export const sourceCards = Object.fromEntries(Object.entries(CARDS).map(([id, fn]) => [id, (d, extra, opts) => (d && typeof d === "object" && sourceOutcome(d).state === "error" ? errorCard(TITLES[id] || id, d) : fn(d, extra, opts))]));

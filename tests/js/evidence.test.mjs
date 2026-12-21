@@ -494,5 +494,28 @@ for (const [name, d] of [["old shape", hs.eicarOld], ["new shape", hs.eicarNew]]
   ok(u2 && u2.archive?.view?.state === "ok" && !u2.archiveDiffPairs && !u2.archiveDiffUser && !caseAnalysis(buildEvidence(kb, "sam example!", "username"), { collected: kb, target: "sam example!", type: "username", failed: [] }).suggestions.top.some((x) => x.id.startsWith("diff:")), "with no handle the server would take, the comparison is not offered and not suggested");
 }
 
+// ---- bios on the social sites, and the link-in-bio pages they name ------------------------
+{
+  const H = "samexample";
+  const pc = { username: H, results: [
+    { platform: "Instagram", url: `https://www.instagram.com/${H}/`, state: "found", found: true, evidence: "profile page names the handle", display_name: "Sam Example", bio: "Illustrator, commissions open", private: true, links: ["https://linktr.ee/samdraws", "https://www.pornhub.com/users/x", "javascript:alert(1)"] },
+    { platform: "TikTok", url: `https://www.tiktok.com/@${H}`, state: "blocked", found: null, evidence: "login wall", display_name: "", links: ["https://beacons.ai/never"] },
+  ] };
+  const prof = { source: "beacons", site: "Beacons", handle: "samdraws", url: "https://beacons.ai/samdraws", accounts: [{ site: "GitHub", handle: "samdraws2", url: "https://github.com/samdraws2", proof: "listed" }], links: ["https://github.com/samdraws2", "https://samdraws.example/shop"] };
+  const lpg = { pages: [{ url: "https://beacons.ai/samdraws", source: "beacons", state: "found", profile: prof }, { url: "https://linktr.ee/samdraws", source: "linktree", state: "blocked" }] };
+  const ev = buildEvidence({ platformCheck: pc, linkPages: lpg }, H, "username");
+  const leads = ev.items.filter((i) => i.tier === "lead");
+  const lead = (v) => leads.find((l) => l.lead.value === v);
+  ok(lead("https://linktr.ee/samdraws") && /Instagram bio link/.test(lead("https://linktr.ee/samdraws").meta), "a link under an Instagram bio is a lead that says where it was found");
+  ok(!leads.some((l) => /pornhub|javascript|beacons\.ai\/never/.test(l.lead.value)), "an adult site, a script address and a link on a row that was not read are never leads");
+  ok(lead("https://github.com/samdraws2") && /listed on the Beacons page beacons\.ai\/samdraws/.test(lead("https://github.com/samdraws2").meta) && lead("https://samdraws.example/shop"), "what a read link-in-bio page lists is a lead that names the page");
+  const hl = lead("samdraws2");
+  ok(hl && hl.lead.kind === "handle" && hl.action?.pivot === "investigate" && hl.action.value === "samdraws2", "the handle of an account the page lists can be investigated on a click");
+  ok(!ev.items.some((i) => i.tier !== "lead" && /samdraws2/.test(`${i.key}${i.url}`)), "an account a page lists is a lead, not an account of the case");
+  ok(JSON.stringify(ev.items).includes("A private account") || ev.items.some((i) => i.siteNote === "private"), "a private account is said to be private");
+  const none = buildEvidence({ platformCheck: pc }, H, "username");
+  ok(!none.items.some((i) => /samdraws2/.test(JSON.stringify(i.lead || ""))), "without the pages there is nothing from them");
+}
+
 console.log(`${n - bad}/${n} evidence checks passed`);
 process.exit(bad ? 1 : 0);
