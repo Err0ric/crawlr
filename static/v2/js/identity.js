@@ -16,6 +16,8 @@
 //                      profile only lists is an ordinary link and follows the rule above.
 //        same avatar   both have a real picture (not a default, not a near-blank hash) and the
 //                      64-bit dHashes differ by at most 6 bits
+//        shared token  both carry the same email address or PGP key fingerprint, in a bio or as
+//                      the profile's public address. Role and no-reply addresses do not count.
 //        shared link   both link to the same page (host and path; on a multi-user site, the same
 //                      profile page). A bare site with no path counts only when it is not a
 //                      multi-user service and both carry it as their website.
@@ -197,7 +199,25 @@ const sameAvatar = (a, b) => { if (!usableAvatar(a) || !usableAvatar(b)) return 
 const foldLoc = (s) => fold(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 // ---- clustering ----------------------------------------------------------------------
-const STRONG = new Set(["cross-link", "avatar", "shared-link"]);
+const STRONG = new Set(["cross-link", "avatar", "shared-link", "shared-token"]);
+
+// ---- rare tokens ---------------------------------------------------------------------
+// Something only its owner would put on two profiles: an email address or a PGP key
+// fingerprint, written in a bio or given as the profile's public address. Two profiles that
+// carry the same one are joined, like two profiles with the same personal page. An address
+// that many people share is left out: a no-reply address, an example address, a role mailbox
+// (info@, support@), which two colleagues may both give.
+const EMAIL_IN = /[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9](?:[a-z0-9-]{0,62}\.)+[a-z]{2,24}/gi;
+const FPR_IN = /(?<![0-9a-f])(?:[0-9a-f]{4}[ \u00a0]?){9}[0-9a-f]{4}(?![0-9a-f])/gi;
+const SHARED_ADDRESS = /(?:^|[.@-])no-?reply|@(?:[a-z0-9-]+\.)*example\.(?:com|org|net)$|^(?:info|contact|hello|hi|support|help|admin|office|mail|press|team|sales|jobs|careers|security|abuse|webmaster|postmaster)@/;
+export function rareTokens(p) {
+  const out = new Map();   // key -> what the row says
+  const text = [p?.bio, ...(Array.isArray(p?.emails) ? p.emails : [])].filter((x) => typeof x === "string").join("\n").slice(0, 4000);
+  for (const m of text.match(EMAIL_IN) || []) { const e = m.toLowerCase().replace(/\.$/, ""); if (!SHARED_ADDRESS.test(e)) out.set(`email:${e}`, `the address ${e}`); }
+  for (const m of text.match(FPR_IN) || []) { const f = m.replace(/[^0-9a-f]/gi, "").toUpperCase(); if (!/^(.)\1+$/.test(f)) out.set(`pgp:${f}`, `the PGP key fingerprint ending ${f.slice(-8)}`); }
+  return out;
+}
+const sharedToken = (a, b) => { for (const [k, words] of a._tokensRare) if (b._tokensRare.has(k)) return `both carry ${words}`; return ""; };
 const ANCHOR_RANK = { github: 0, gravatar: 1 };
 
 export function clusterIdentities(profiles, opts = {}) {
@@ -208,7 +228,7 @@ export function clusterIdentities(profiles, opts = {}) {
     const links = [...(p.links || []), ...(p.websites || []), ...urlsIn(p.bio)].map((raw0) => { const l = linkParts(raw0); return l ? { ...l, raw: String(raw0), site: sites.has(l.key) } : null; }).filter(Boolean);
     const self = linkParts(p.url);
     const proven = (Array.isArray(p.proven) ? p.proven : []).map((x) => { const l = x && Object.hasOwn(PROOF_DETAIL, x.proof) ? linkParts(x.url) : null; return l ? { ...l, raw: String(x.url), proof: x.proof } : null; }).filter((l) => l && (!self || l.key !== self.key));
-    return { ...p, _i: i, _tokens: meaningfulName(p.name, [p.handle, ...searched]), _links: links.filter((l) => !self || l.key !== self.key), _proven: proven };
+    return { ...p, _i: i, _tokens: meaningfulName(p.name, [p.handle, ...searched]), _links: links.filter((l) => !self || l.key !== self.key), _proven: proven, _tokensRare: rareTokens(p) };
   });
   const keys = [...searched, ...ps.map((p) => p.handle)];
   const rel2 = (a, b) => compareNames(a, b, keys);
@@ -235,6 +255,8 @@ export function clusterIdentities(profiles, opts = {}) {
     if (sameAvatar(a, b)) note(i, j, "avatar", "same avatar image");
     const sh = sharedLink(a, b);
     if (sh) note(i, j, sh.strong ? "shared-link" : "shared-site", sh.detail);
+    const tk = sharedToken(a, b);
+    if (tk) note(i, j, "shared-token", tk);
     if (strongPair(i, j)) union(i, j);
   }
   // A link from the anchor, or from a profile already tied to it, is the target vouching for the

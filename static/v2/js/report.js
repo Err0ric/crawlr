@@ -44,7 +44,7 @@ function identityFields(md) {
 }
 
 const RANK = { linked: 0, matches: 1, unverified: 2, different: 3 };
-const TIER_WORD = { linked: "Linked", matches: "Exists (matches)", different: "Exists (different person)", unverified: "Unverified" };
+const TIER_WORD = { linked: "Linked", matches: "Unverified lead (profile read)", different: "Exists (different person)", unverified: "Unverified" };
 // Account tiles from evidence; the AI footprint table only adds the "why it matters" note.
 function accountTiles(accounts, footprintMd) {
   const why = new Map();

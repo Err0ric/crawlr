@@ -17,7 +17,8 @@ const text = (b) => b.rows.map((r) => `${r.level}: ${r.text}`).join("\n");
 
 // ---- B. tiers ---------------------------------------------------------------------
 ok(TIERS.map((t) => t.id).join() === "flag,info,linked,matches,different,unverified,adult,lead,similar,hosts,noise", "tier order");
-ok(TIERS.filter((t) => ["linked", "matches", "different", "unverified", "noise"].includes(t.id)).map((t) => t.title).join("|") === "Linked|Exists (matches)|Exists (different person)|Unverified|Known noisy sites", "tier titles");
+ok(TIERS.filter((t) => ["linked", "matches", "different", "unverified", "noise"].includes(t.id)).map((t) => t.title).join("|") === "Linked|Unverified leads (profile read)|Exists (different person)|Unverified|Known noisy sites", "tier titles");
+ok(TIERS.find((t) => t.id === "matches").open === false && TIERS.find((t) => t.id === "linked").open === true, "a profile that only exists is a lead and its group is closed by default; Linked is open");
 ok(TIERS.find((t) => t.id === "different").open === false, "different people are collapsed by default");
 const tv = fx("torvalds"), er = fx("err0ric"), em = fx("email"), hs = fx("hash"), rc = fx("recon"), extra = fx("identity-extras");
 {
@@ -534,6 +535,18 @@ for (const [name, d] of [["old shape", hs.eicarOld], ["new shape", hs.eicarNew]]
   ok(r("acct:x") && !/probably wrong/.test(r("acct:x").meta) && !r("acct:x").hint?.includes("could not read"), "a site the platform check said nothing about is left as the tool reported it");
   const alone = buildEvidence({ platformCheck: pc }, H, "username");
   ok(!alone.items.some((i) => i.key === "acct:instagram"), "a not found with no report beside it is no row at all");
+}
+
+// ---- a shared address ties a profile to the person; a name alone leaves it a lead ----------
+{
+  const H = "samexample";
+  const gh = { found: true, username: H, profile_url: `https://github.com/${H}`, name: "Sam Example", bio: "write to sam@samexample-mail.test", public_repos: 3 };
+  const pc = (bio) => ({ username: H, results: [{ platform: "Instagram", url: `https://www.instagram.com/${H}/`, state: "found", found: true, evidence: "profile page names the handle", display_name: "Sam Example", bio }] });
+  const tiedEv = buildEvidence({ github: gh, platformCheck: pc("bookings: sam@samexample-mail.test") }, H, "username");
+  const ig = tiedEv.items.find((i) => i.key === "acct:instagram");
+  ok(ig && ig.tier === "linked" && /both carry the address sam@samexample-mail\.test/.test(JSON.stringify(ig)), "the same address on two profiles files the second as Linked and says why");
+  const loose = buildEvidence({ github: gh, platformCheck: pc("bookings by DM") }, H, "username").items.find((i) => i.key === "acct:instagram");
+  ok(loose && loose.tier === "matches", "with the same name and nothing else it is an unverified lead");
 }
 
 console.log(`${n - bad}/${n} evidence checks passed`);

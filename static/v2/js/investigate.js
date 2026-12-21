@@ -323,7 +323,9 @@ function renderLedger(opts = {}) {
   const stopped = adultItems(items).some(isBlockRow);
   const tiers = nameTierView(ledgerTiers(state.target, state.type, state.collected).map((t) => (t.id === "adult" ? (stopped ? { ...t, open: true, count: "not checked", blurb: NOT_RUN_KINDS.includes(readBlock(state.collected.adultBlock)?.kind) ? NOT_RUN_BLURB : NOT_CHECKED_BLURB } : { ...t, note: adultSummary(adultItems(items)) }) : t.id === "similar" ? { ...t, ...similarTier(items, readSweep(state.collected.similarSweep, similarBase(state.target, state.type)), { busy: sweepBusy, error: sweepError.target === state.target ? sweepError.text : "" }) }
     // After a pick the rows that moved to another person are shown, not folded away.
-    : t.id === "different" && ev.identity.picked ? { ...t, open: true } : t)), items);
+    : t.id === "different" && ev.identity.picked ? { ...t, open: true }
+    // Unverified leads stay closed beside a Linked group. With nothing Linked they are what the case has, so they are shown.
+    : t.id === "matches" && !items.some((i) => i.tier === "linked") ? { ...t, open: true } : t)), items);
   renderTiers($("#ledger"), items, tiers, checked(), nothing, { check: (tier) => checker.waiting(tier), pending: state.running ? [...pending.values()] : [], imported: state.imported, handle: state.type === "username" ? state.target.replace(/^@/, "") : "", open });
   paintSummary(ev);
   renderTimeline(ev);

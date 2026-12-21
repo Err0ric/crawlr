@@ -2,7 +2,7 @@
 // Data: trimmed copies of responses recorded for the audit targets (tests/js/fixtures).
 import "./rules.mjs";   // the minor guard refuses everything until its rules are loaded
 import fs from "node:fs";
-import { clusterIdentities, compareNames, meaningfulName, nameTokens, hamming, popcount, lowInformation, standing, linkParts, looksBoilerplate, NO_PRIMARY } from "../../static/v2/js/identity.js";
+import { rareTokens, clusterIdentities, compareNames, meaningfulName, nameTokens, hamming, popcount, lowInformation, standing, linkParts, looksBoilerplate, NO_PRIMARY } from "../../static/v2/js/identity.js";
 import { collectProfiles } from "../../static/v2/js/evidence.js";
 
 let bad = 0, n = 0;
@@ -194,6 +194,21 @@ const sig = (res, a, b) => [...res.clusters.flatMap((c) => c.links), ...res.supp
   ok(noGh.primary === null, "without the GitHub record nobody is picked as primary");
   ok(res.clusters[0].anchor === "github" && !res.clusters[0].named, "the GitHub record (name equals the handle) is primary and carries no name");
   ok(standing(profiles.find((p) => p.id === "acct:youtube"), res, { handle: f.target }).tier === "matches", "with no name on the primary record, a named profile is not called a different person");
+}
+
+// ---- a shared email address or PGP key fingerprint ----------------------------------------
+{
+  const FPR = "ABCD 1234 EF56 7890 ABCD 1234 EF56 7890 ABCD 1234";
+  const tied = (ps) => { const r = clusterIdentities(ps, { handle: "jdoe" }); return r.clusters.some((c) => c.members.length === 2) && r.clusters.flatMap((c) => c.links).some((l) => l.signals.some((s) => s.type === "shared-token")); };
+  ok(tied([P("a", { name: "Alice Stone", bio: "mail: Alice.Stone@Stone-Mail.test." }), P("b", { name: "Bob Reed", emails: ["alice.stone@stone-mail.test"] })]), "the same address in a bio and as a public address joins two profiles, whatever their names say");
+  ok(tied([P("a", { bio: `PGP ${FPR}` }), P("b", { bio: `key: ${FPR.replace(/ /g, "").toLowerCase()}` })]), "the same PGP fingerprint joins, spaced or not, in either case");
+  const detail = clusterIdentities([P("a", { bio: `PGP ${FPR}` }), P("b", { bio: FPR })], { handle: "jdoe" }).clusters.flatMap((c) => c.links).flatMap((l) => l.signals).find((s) => s.type === "shared-token").detail;
+  ok(detail === "both carry the PGP key fingerprint ending ABCD1234", "the row says which key, by its last eight characters");
+  for (const shared of ["noreply@github.test", "12345+jdoe@users.noreply.github.com", "info@acme.test", "support@acme.test", "someone@example.com", "security@acme.test"])
+    ok(!tied([P("a", { name: "Alice Stone", bio: shared }), P("b", { name: "Bob Reed", emails: [shared] })]), `an address many people share does not join: ${shared}`);
+  ok(!tied([P("a", { bio: "a@one.test" }), P("b", { bio: "b@one.test" })]) && !tied([P("a", { bio: "0000 0000 0000 0000 0000 0000 0000 0000 0000 0000" }), P("b", { bio: "0000000000000000000000000000000000000000" })]) && !tied([P("a", { bio: "sha 0123456789abcdef0123456789abcdef01234567ff" }), P("b", { bio: "0123456789abcdef0123456789abcdef01234567" })]), "different addresses, an all-zero string and a longer hex string are no tie");
+  const r = rareTokens({ bio: "write a@b.test or A@B.TEST", emails: ["a@b.test", 7, null] });
+  ok(r.size === 1 && r.has("email:a@b.test") && rareTokens(null).size === 0 && rareTokens({ bio: 5 }).size === 0, "tokens are read once each, and odd input gives none");
 }
 
 console.log(`${n - bad}/${n} identity checks passed`);

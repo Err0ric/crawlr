@@ -102,7 +102,7 @@ export function assessCase(ev, { collected = {}, type = ev?.type || "", failed =
 
   // -- how strong, and why --
   const strongKinds = [proofs, links, pictures, shared].filter((x) => x.length).length;
-  const tied = main ? uniq(sig.filter((s) => ["cross-link", "avatar", "shared-link"].includes(s.type)).flatMap((s) => [s.a, s.b])).length : 0;
+  const tied = main ? uniq(sig.filter((s) => ["cross-link", "avatar", "shared-link", "shared-token"].includes(s.type)).flatMap((s) => [s.a, s.b])).length : 0;
   const records = (main?.anchor ? 1 : 0) + authors.length + keys.length;
   let strength = "none";
   if (main || records) {
