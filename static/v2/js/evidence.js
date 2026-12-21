@@ -55,7 +55,7 @@
 // carries a check: whether that person is connected to the one the case is about.
 
 import { cardSnippet, safeThumb } from "./present.js";
-import { classifyLink, sealLink, sealFact, readChecks, applyCheck, markUnsendable, evidenceUrl, REGISTERED_HINT, BREACH_HINT, REDDIT_HINT, REDDIT_HIDDEN, TAKEN_TEXT, TAKEN_GENERIC, TAKEN_NOTE, mdLink, mdNote, askedAsText } from "./links.js";
+import { classifyLink, sealLink, sealFact, readChecks, applyCheck, markUnsendable, evidenceUrl, REGISTERED_HINT, BREACH_HINT, BLOCKED_HINT, PC_GONE, REDDIT_HINT, REDDIT_HIDDEN, TAKEN_TEXT, TAKEN_GENERIC, TAKEN_NOTE, mdLink, mdNote, askedAsText } from "./links.js";
 import { evaluateSimilar, addedProfiles, similarItems, similarBrief, similarBase, similarHandles, fromFile, readSweep, SIMILAR_GROUP, SIMILAR_BLURB, SIMILAR_SOURCE } from "./similar.js";
 import { TYPE_LABEL } from "./core.js";
 import { clusterIdentities, standing, meaningfulName, nameTokens, looksBoilerplate, linkParts, urlsIn, readPick } from "./identity.js";
@@ -670,6 +670,10 @@ export function buildEvidence(collected, target, typeArg) {
   const pcRows = c.platformCheck && !failed(c.platformCheck) ? (c.platformCheck.results || []).filter((r) => r && typeof r.state === "string") : [];
   const pcOwn = new Map(pcRows.filter((r) => PC_OWN.has(canonSite(r.platform))).map((r) => [canonSite(r.platform), r.state]));
   const pcSoft = new Map(pcRows.filter((r) => PC_OWN.has(canonSite(r.platform)) && r.state === "not_found" && r.hidden_possible === true).map((r) => [canonSite(r.platform), String(r.url || "")]));
+  // Every other platform: the check's "no such account" does not remove a tool's report, it is
+  // said on the row. Its "blocked" and "could not tell" rows get the hint to look by hand.
+  const pcGone = new Set(pcRows.filter((r) => !PC_OWN.has(canonSite(r.platform)) && r.state === "not_found").map((r) => canonSite(r.platform)));
+  const pcShut = new Set(pcRows.filter((r) => r.state === "blocked" || r.state === "unknown").map((r) => `acct:${canonSite(r.platform)}`));
   const cited = [];
   // --- profile sources: the site's own record was read -----------------------------------
   // First, so the record's address and the site's own name are the ones the row keeps.
@@ -685,7 +689,7 @@ export function buildEvidence(collected, target, typeArg) {
       // report of Reddit is kept, unverified, with that said.
       if (pcOwn.get(cs0) === "not_found" && pcSoft.has(cs0) && !r.verified) { addAccount(r.site || r.name || "", { source: src, url: pcSoft.get(cs0), kind: "reported", meta: REDDIT_HIDDEN }); cited.push([cs0, src]); continue; }
       if (pcOwn.has(cs0) && !r.verified) { if (pcOwn.get(cs0) !== "not_found") cited.push([cs0, src]); continue; }
-      addAccount(r.site || r.name || "", { source: src, url: r.url, kind: noisy ? "noise" : r.verified ? "read" : "reported", meta: noisy || r.verified ? "" : [r.category || "", askedAsText(r.searched_as)].filter(Boolean).join(" · ") });
+      addAccount(r.site || r.name || "", { source: src, url: r.url, kind: noisy ? "noise" : r.verified ? "read" : "reported", meta: noisy || r.verified ? "" : [pcGone.has(cs0) ? PC_GONE : "", r.category || "", askedAsText(r.searched_as)].filter(Boolean).join(" · ") });
     }
   }
   // --- registration checks for the searched email --------------------------------------
@@ -810,6 +814,7 @@ export function buildEvidence(collected, target, typeArg) {
     if (lk.hint) row.hint = lk.hint;
     // Reddit refuses servers, so its unread row says how to check by hand, beside the link.
     if (row.key === "acct:reddit" && row.tier === "unverified" && (row.pcOwn === "blocked" || row.pcOwn === "unknown") && !row.hint) row.hint = REDDIT_HINT;
+    if (pcShut.has(row.key) && row.tier === "unverified" && !row.readUrl && !row.hint) row.hint = BLOCKED_HINT;
     // The link check's answer for this row, when it has one (see links.js).
     applyCheck(row, checks[row.key], { subjects: [searchedHandle] });
     // What the evidence card shows: the handle, the facts a source read on this profile, and why

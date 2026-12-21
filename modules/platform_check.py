@@ -27,6 +27,18 @@ What each site returned to an anonymous server-side GET on 2026-11-14 is recorde
 tests/fixtures/platform/ and the rules are written against those bodies. When a site changes
 its page, record a new fixture and adjust that platform's entry; nothing else needs to move.
 
+Negative control: a page that matches no rule is compared with the page the site sends for
+a made-up handle (`_control`, one request per platform per hour). When the two are the same
+page, the page says nothing that is about this handle. If the platform's own official account
+can be read at that moment, the site tells accounts apart and this is its page for a handle
+nobody has: "not_found". If not, the site is sending every handle the same page: "blocked".
+With no account to compare against it stays "unknown". The same control guards "found": when
+the made-up handle reads as found too, the site is echoing the address back, and nothing is
+believed.
+
+A bot check (a challenge page, a CAPTCHA) is "blocked" on every platform, whatever rule the
+platform has. LinkedIn is not asked at all: see its rule.
+
 Reddit and Discord are not page rules. Each has its own function below (`_reddit`, `_discord`)
 and is always part of a run: the username tools list both, but Reddit refuses servers and
 Discord has no profile page, so without these rows the investigator could not tell that
@@ -34,10 +46,12 @@ Reddit was not checkable or what the Discord answer means.
 """
 
 import asyncio
+import hashlib
 import html
 import json
 import os
 import re
+import secrets
 import time
 from collections import OrderedDict
 
@@ -72,6 +86,7 @@ CANARY_TTL_OK = 600           # a readable canary is trusted for ten minutes
 CANARY_TTL_FAIL = 120         # a failed one is retried sooner
 
 REFUSED = (401, 403, 429, 999)
+BLOCKED_HINT = "CrawlR could not read this. Open the link in a browser to check by hand."
 LOGIN_PATH = re.compile(r"/(?:accounts/)?login(?:[/?.]|$)|/checkpoint/|/challenge/|/authwall|/i/flow/login", re.I)
 
 # --------------------------------------------------------------------------------------
@@ -187,6 +202,10 @@ RULES = [
             ("title", r"^(?:sign (?:in|up)|linkedin login|join linkedin)\b", "login wall"),
             ("final_url", r"/authwall|/uas/login|/checkpoint/", "login wall"),
         ],
+        # Every request from a server was answered 999 or the sign-in wall (recorded 2026-11-14
+        # and since), so a run does not spend a request on it. The row is still listed, as
+        # blocked, with the link to open by hand. The rule stays for modules/link_verify.py.
+        "unasked": "LinkedIn refuses every request from a server, so it was not asked",
     },
 ]
 
@@ -207,6 +226,7 @@ _canary: dict[str, tuple[float, bool]] = {}
 def clear_cache_for_tests() -> None:
     _cache.clear()
     _canary.clear()
+    _control_cache.clear()
     _reddit_token.update(value="", expires=0.0, retry_at=0.0)
 
 
@@ -257,6 +277,54 @@ def page_fields(status: int, final_url: str, body: str) -> dict:
     return fields
 
 
+# A bot check, on any site. Read from the title and from the challenge's own script markers,
+# never from loose words in the body: a profile may say "captcha" in its bio.
+_CHALLENGE_TITLE = re.compile(
+    r"^\s*(?:just a moment|attention required|access denied|security check|verify(?:ing)? (?:that )?you are (?:a )?human"
+    r"|are you a robot|pardon our interruption|please verify you are a human|one more step|checking your browser)", re.I)
+_CHALLENGE_BODY = re.compile(r"_cf_chl_opt|/cdn-cgi/challenge-platform/|cf-challenge-running|id=\"px-captcha\"|captcha-delivery\.com", re.I)
+CHALLENGE = "bot check"
+
+
+def is_challenge(title: str, body: str) -> bool:
+    return bool(_CHALLENGE_TITLE.search(title or "") or _CHALLENGE_BODY.search((body or "")[:60_000]))
+
+
+# --------------------------------------------------------------------------------------
+# The page as a fingerprint, for the negative control
+# --------------------------------------------------------------------------------------
+_TAG = re.compile(r"<([a-zA-Z][a-zA-Z0-9]{0,15})[\s/>]")
+PRINT_TAGS = 400              # the page's first tags, by name: its skeleton
+PRINT_LENGTH_SLACK = 0.03     # two copies of one page differ by a nonce or a timestamp
+
+
+def page_print(username: str, status: int, final_url: str, body: str) -> dict:
+    """What a page looks like with the handle taken out: status, title, canonical address,
+    the names of its first tags as a hash, and its length. Pure."""
+    fields = page_fields(status, final_url, body)
+    mask = re.compile(re.escape(username), re.I) if username else None
+    wipe = (lambda v: mask.sub("{u}", v)) if mask else (lambda v: v)
+    tags = ",".join(t.lower() for t in _TAG.findall(body or "")[:PRINT_TAGS])
+    return {
+        "status": int(status),
+        "title": wipe(fields["title"])[:300],
+        "canonical": wipe(fields["canonical"] or fields["og:url"])[:300],
+        "path": wipe(re.sub(r"^https?://[^/]+", "", final_url or ""))[:300],
+        "skeleton": hashlib.sha1(tags.encode()).hexdigest()[:16],
+        "length": len(body or ""),
+    }
+
+
+def same_page(a: dict | None, b: dict | None) -> bool:
+    """Are two fingerprints one page? An empty page is never "the same page" as anything."""
+    if not a or not b or not a["length"] or not b["length"]:
+        return False
+    if (a["status"], a["title"], a["canonical"], a["path"]) != (b["status"], b["title"], b["canonical"], b["path"]):
+        return False
+    close = abs(a["length"] - b["length"]) <= PRINT_LENGTH_SLACK * max(a["length"], b["length"])
+    return a["skeleton"] == b["skeleton"] or close
+
+
 def _first(rules: list, fields: dict, username: str):
     """The first (evidence, match) among `rules` that matches, or None."""
     u = re.escape(username)
@@ -294,6 +362,8 @@ def classify_page(rule: dict, username: str, status: int, final_url: str, body: 
         return {"state": "blocked", "evidence": hit[0], "display_name": ""}
     if status in REFUSED:
         return {"state": "blocked", "evidence": f"the site refused the request (HTTP {status})", "display_name": ""}
+    if is_challenge(fields["title"], body):
+        return {"state": "blocked", "evidence": CHALLENGE, "display_name": ""}
 
     hit = _first(rule.get("not_found"), fields, username)
     if hit:
@@ -413,6 +483,7 @@ async def _fetch_state(client: httpx.AsyncClient, rule: dict, username: str, tim
         code = classify(e)
         return {"state": "unknown", "evidence": MESSAGES.get(code, MESSAGES["unknown"]), "display_name": "", "error_code": code}
     verdict = classify_page(rule, username, status, final_url, body)
+    verdict["_print"] = page_print(username, status, final_url, body)
     if verdict["state"] == "found":
         verdict.update(page_profile(rule["name"], body, username, verdict.get("display_name", "")))
     return verdict
@@ -716,6 +787,62 @@ async def _discord(client: httpx.AsyncClient, username: str, timeout: float) -> 
     return row
 
 
+# --------------------------------------------------------------------------------------
+# Negative control
+# --------------------------------------------------------------------------------------
+CONTROL_TTL_OK = 3600         # the page for a made-up handle is kept for an hour
+CONTROL_TTL_FAIL = 120
+_control_cache: dict[str, tuple[float, dict | None]] = {}
+_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+
+def control_handle() -> str:
+    """A handle nobody has: 15 characters (the shortest limit among the platforms is X's 15),
+    13 of them random. Never logged and never shown."""
+    return "zq" + "".join(secrets.choice(_ALPHABET) for _ in range(12)) + "x"
+
+
+async def _control(client: httpx.AsyncClient, rule: dict, timeout: float) -> dict | None:
+    """{print, echoes} for a made-up handle on this platform, or None when it could not be
+    fetched. echoes: the platform's own found rule matched the made-up handle."""
+    name = rule["name"]
+    hit = _control_cache.get(name)
+    if hit and time.time() - hit[0] < (CONTROL_TTL_OK if hit[1] else CONTROL_TTL_FAIL):
+        return hit[1]
+    verdict = await _fetch_state(client, rule, control_handle(), timeout)
+    out = {"print": verdict["_print"], "echoes": verdict["state"] == "found"} if verdict.get("_print") else None
+    _control_cache[name] = (time.time(), out)
+    return out
+
+
+async def _controlled(client: httpx.AsyncClient, rule: dict, username: str, verdict: dict, timeout: float) -> dict:
+    """The verdict after the negative control. Only "found" and a page no rule matched are
+    looked at again; every other verdict is returned as it is."""
+    name = rule["name"]
+    unmatched = verdict["state"] == "unknown" and not verdict.get("error_code") and str(verdict.get("evidence", "")).startswith("no profile marker")
+    if verdict["state"] != "found" and not unmatched:
+        return verdict
+    control = await _control(client, rule, timeout)
+    if control is None:
+        return verdict
+    if verdict["state"] == "found":
+        if control["echoes"]:
+            return {"state": "unknown", "display_name": "",
+                    "evidence": f"{name} names any handle it is asked about, a made-up one too, so its page proves nothing"}
+        return verdict
+    if not same_page(verdict.get("_print"), control["print"]):
+        return verdict
+    canary = rule.get("canary")
+    if not canary or username.lower() == canary.lower():
+        return {"state": "unknown", "display_name": "",
+                "evidence": f"{name} sent the same page it sends for a made-up handle, so the page says nothing about this one"}
+    if await _canary_ok(client, rule, timeout):
+        return {"state": "not_found", "display_name": "", "soft_404": True,
+                "evidence": f"{name} sent the page it sends for a handle nobody has, and read a known account normally (a hidden or suspended account can look the same)"}
+    return {"state": "blocked", "display_name": "",
+            "evidence": f"{name} is sending every handle the same page from this server"}
+
+
 # The rows that are always part of a run, after the page rules.
 API_ROWS = (("Reddit", _reddit), ("Discord", _discord))
 
@@ -726,13 +853,23 @@ async def _check(client: httpx.AsyncClient, rule: dict, username: str, timeout: 
     if cached is not None:
         return {**cached, "url": rule["url"].format(username=username)}
 
+    if rule.get("unasked"):
+        return {**_row(rule, username, {"state": "blocked", "evidence": rule["unasked"], "display_name": ""}),
+                "asked": False, "hint": BLOCKED_HINT}
+
     verdict = await _fetch_state(client, rule, username, timeout)
-    if verdict["state"] == "not_found" and rule.get("canary"):
+    verdict = await _controlled(client, rule, username, verdict, timeout)
+    if verdict["state"] == "not_found" and not verdict.get("soft_404") and rule.get("canary"):
         if username.lower() == rule["canary"].lower() or not await _canary_ok(client, rule, timeout):
             verdict = {"state": "blocked", "display_name": "",
                        "evidence": f"{rule['name']} is showing its not-found page for every profile from this server"}
 
     row = _row(rule, username, verdict)
+    if verdict.get("soft_404"):
+        row["soft_404"] = True
+        row["hidden_possible"] = True
+    if row["state"] in ("blocked", "unknown"):
+        row["hint"] = BLOCKED_HINT
     if row["state"] in ("found", "not_found"):
         _cache_put(key, row)
     return row
@@ -773,6 +910,6 @@ async def run_platform_check(
     return {
         "username": username,
         "total": sum(1 for r in results if r["state"] == "found"),
-        "checked": len([r for r in results if not r.get("manual")]),
+        "checked": len([r for r in results if not r.get("manual") and r.get("asked") is not False]),
         "results": results,
     }

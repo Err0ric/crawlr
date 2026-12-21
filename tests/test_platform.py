@@ -305,7 +305,7 @@ def test_run_reports_every_state_in_the_contract_shape(monkeypatch):
     assert {p: r["state"] for p, r in rows.items()} == {
         "Facebook": "unknown", "Instagram": "found", "X": "found", "Threads": "blocked",
         "TikTok": "not_found", "LinkedIn": "blocked", "Reddit": "unknown", "Discord": "unknown"}
-    assert out["username"] == "torvalds" and out["total"] == 2 and out["checked"] == 8
+    assert out["username"] == "torvalds" and out["total"] == 2 and out["checked"] == 7
     for r in out["results"]:
         assert {"platform", "url", "state", "found", "evidence", "display_name", "public_url"} <= set(r)
         assert r["found"] is (True if r["state"] == "found" else False if r["state"] == "not_found" else None)
@@ -327,9 +327,9 @@ def test_every_request_is_a_get_with_navigation_headers(monkeypatch):
     fake_sites(monkeypatch, respond)
     asyncio.run(pc.run_platform_check("torvalds"))
     pages = [x for x in seen if x[0] == "GET"]
-    # Six profile pages and Reddit's about.json, each a browser navigation; Discord's sign-up check is the one POST.
-    assert len(pages) == 7 and all(mode == "navigate" and "Mozilla" in ua for _m, mode, ua in pages)
-    assert [m for m, _mode, _ua in seen if m != "GET"] == ["POST"] and len(seen) == 8
+    # Five profile pages (LinkedIn is not asked) and Reddit's about.json, each a browser navigation; Discord's sign-up check is the one POST.
+    assert len(pages) == 6 and all(mode == "navigate" and "Mozilla" in ua for _m, mode, ua in pages)
+    assert [m for m, _mode, _ua in seen if m != "GET"] == ["POST"] and len(seen) == 7
 
 
 def test_a_not_found_page_is_only_believed_when_the_canary_is_readable(monkeypatch):
@@ -393,8 +393,8 @@ def test_sherlock_sites_are_skipped(monkeypatch):
     out = asyncio.run(pc.run_platform_check("torvalds", ["Facebook", "Twitter", "threads", "GitHub"]))
     # Threads is asked all the same: its page carries a bio, and Sherlock's report reads none.
     assert [r["platform"] for r in out["results"]] == ["Instagram", "Threads", "TikTok", "LinkedIn", "Reddit", "Discord"]
-    assert out["checked"] == 6
-    assert not any(h in c for c in calls for h in ("facebook.com", "x.com"))
+    assert out["checked"] == 5          # LinkedIn is listed and not asked
+    assert not any(h in c for c in calls for h in ("facebook.com", "x.com", "linkedin.com"))
     # "X" covers the X row as well
     out = asyncio.run(pc.run_platform_check("torvalds", ["X"]))
     assert "X" not in [r["platform"] for r in out["results"]]
@@ -416,7 +416,8 @@ def test_found_and_not_found_are_cached_for_a_day_and_nothing_else_is(monkeypatc
     assert second["Instagram"]["state"] == "found" and second["X"]["state"] == "not_found"
     assert second["Instagram"]["url"] == "https://www.instagram.com/Torvalds/"
     assert not any("instagram.com" in c or "x.com" in c for c in calls)
-    assert any("linkedin.com" in c for c in calls) and any("tiktok.com" in c for c in calls)   # blocked and unknown are retried
+    assert any("threads.com" in c for c in calls) and any("tiktok.com" in c for c in calls)   # unknown is retried
+    assert not any("linkedin.com" in c for c in calls)                                         # LinkedIn is never asked
 
     # after the TTL the answer is fetched again
     monkeypatch.setattr(pc, "CACHE_TTL", -1)
@@ -527,3 +528,118 @@ def test_a_found_row_carries_the_bio_and_only_a_found_row(monkeypatch):
     assert rows["Instagram"]["state"] == "found" and rows["Instagram"]["private"] is True
     assert rows["Instagram"]["links"][0] == "https://linktr.ee/samdraws"
     assert not any(k in rows["TikTok"] for k in ("bio", "links", "private"))
+
+
+# ---- the negative control, bot checks and the site that is not asked -----------------------
+
+def missing(handle, ref="a1"):
+    return fx("generic_missing.html").replace("HANDLE", handle).replace("REF", ref)
+
+
+def test_a_page_print_ignores_the_handle_and_small_differences():
+    a = pc.page_print("torvalds", 200, "https://www.instagram.com/torvalds/", missing("torvalds", "ref-1"))
+    b = pc.page_print("zqabcdefghijklx", 200, "https://www.instagram.com/zqabcdefghijklx/", missing("zqabcdefghijklx", "ref-22"))
+    assert pc.same_page(a, b) and a["title"] == "Profile | Example Social" and a["canonical"] == "https://www.instagram.com/{u}/"
+    found = pc.page_print("torvalds", 200, "https://www.instagram.com/torvalds/", fx("instagram_found.html"))
+    assert not pc.same_page(a, found)
+    assert not pc.same_page(a, {**b, "status": 404}) and not pc.same_page(a, {**b, "path": "/accounts/login/"})
+    # an empty page is never "the same page", and nothing compares with a missing print
+    empty = pc.page_print("x", 200, "https://x.com/x", "")
+    assert not pc.same_page(empty, empty) and not pc.same_page(a, None) and not pc.same_page(None, None)
+
+
+def test_the_made_up_handle_fits_every_platform_and_is_new_each_time():
+    a, b = pc.control_handle(), pc.control_handle()
+    assert a != b and len(a) == 15 and a.isalnum() and a.islower()
+
+
+def control_world(monkeypatch, pages, calls):
+    """Every address not in `pages` answers the site's page for a missing handle."""
+    def respond(request):
+        url = str(request.url)
+        for needle, answer in pages.items():
+            if needle in url:
+                return httpx.Response(answer[0], text=answer[1])
+        return httpx.Response(200, text=missing(url.rstrip("/").rsplit("/", 1)[-1].lstrip("@"), ref=str(len(calls))))
+    fake_sites(monkeypatch, respond, calls)
+
+
+def test_a_soft_404_is_not_found_only_when_a_known_account_reads_normally(monkeypatch):
+    calls = []
+    control_world(monkeypatch, {"instagram.com/instagram": (200, fx("instagram_found.html").replace("torvalds", "instagram"))}, calls)
+    row = by_platform(asyncio.run(pc.run_platform_check("torvalds", only=("Instagram",))))["Instagram"]
+    assert row["state"] == "not_found" and row["found"] is False and row["soft_404"] is True and row["hidden_possible"] is True
+    assert "handle nobody has" in row["evidence"]
+    # the page, the made-up handle and the known account: three requests, and the handle asked is not the made-up one
+    ig = [c for c in calls if "instagram.com" in c]
+    assert len(ig) == 3 and sum("/torvalds" in c for c in ig) == 1 and sum("/instagram/" in c for c in ig) == 1
+    # a second handle within the hour reuses the control and the canary
+    calls.clear()
+    row = by_platform(asyncio.run(pc.run_platform_check("samexample", only=("Instagram",))))["Instagram"]
+    assert row["state"] == "not_found" and len([c for c in calls if "instagram.com" in c]) == 1
+
+
+def test_the_same_page_for_everyone_is_blocked_never_a_negative(monkeypatch):
+    calls = []
+    shell = fx("x_js_shell.html")
+    fake_sites(monkeypatch, site_responder({"x.com": (200, shell)}), calls)
+    row = by_platform(asyncio.run(pc.run_platform_check("torvalds", only=("X",))))["X"]
+    assert row["state"] == "blocked" and row["found"] is None and "every handle the same page" in row["evidence"]
+    assert row["hint"] == pc.BLOCKED_HINT and "soft_404" not in row
+
+
+def test_without_a_known_account_the_same_page_stays_unknown(monkeypatch):
+    calls = []
+    control_world(monkeypatch, {}, calls)
+    row = by_platform(asyncio.run(pc.run_platform_check("torvalds", only=("Threads",))))["Threads"]
+    assert row["state"] == "unknown" and row["found"] is None and "says nothing about this one" in row["evidence"]
+
+
+def test_a_site_that_names_any_handle_proves_nothing(monkeypatch):
+    def respond(request):
+        handle = str(request.url).rstrip("/").rsplit("/", 1)[-1]
+        return httpx.Response(200, text=fx("instagram_found.html").replace("torvalds", handle))
+    fake_sites(monkeypatch, respond)
+    row = by_platform(asyncio.run(pc.run_platform_check("torvalds", only=("Instagram",))))["Instagram"]
+    assert row["state"] == "unknown" and row["found"] is None and "made-up one too" in row["evidence"]
+    assert not any(k in row for k in ("bio", "links", "private")) and row["display_name"] == ""
+
+
+def test_a_found_profile_stays_found_when_the_control_differs(monkeypatch):
+    calls = []
+    control_world(monkeypatch, {"instagram.com/torvalds": (200, fx("instagram_found_bio.html"))}, calls)
+    row = by_platform(asyncio.run(pc.run_platform_check("torvalds", only=("Instagram",))))["Instagram"]
+    assert row["state"] == "found" and row["private"] is True and "hint" not in row
+
+
+def test_a_control_that_cannot_be_fetched_changes_nothing(monkeypatch):
+    def respond(request):
+        if "/torvalds" in str(request.url):
+            return httpx.Response(200, text=missing("torvalds"))
+        raise httpx.ConnectTimeout("slow")
+    fake_sites(monkeypatch, respond)
+    row = by_platform(asyncio.run(pc.run_platform_check("torvalds", only=("Instagram",))))["Instagram"]
+    assert row["state"] == "unknown" and row["evidence"].startswith("no profile marker")
+
+
+@pytest.mark.parametrize("platform", ["Facebook", "Instagram", "X", "Threads", "TikTok"])
+def test_a_bot_check_is_blocked_on_every_platform(platform):
+    v = verdict(platform, "torvalds", fx("challenge_cloudflare.html"), status=200)
+    assert v["state"] == "blocked" and v["evidence"] == pc.CHALLENGE
+    assert verdict(platform, "torvalds", "<html><head><title>Attention Required! | Cloudflare</title></head><body>x</body></html>")["state"] == "blocked"
+
+
+def test_a_profile_that_talks_about_captchas_is_not_a_bot_check():
+    body = fx("instagram_found.html").replace("</body>", "<p>captcha solver, access denied to haters, just a moment</p></body>")
+    assert verdict("Instagram", "torvalds", body)["state"] == "found"
+    assert not pc.is_challenge("Sam Example (@sam)", "<p>security check complete</p>")
+
+
+def test_linkedin_is_listed_as_blocked_and_never_requested(monkeypatch):
+    calls = []
+    fake_sites(monkeypatch, site_responder({}), calls)
+    out = asyncio.run(pc.run_platform_check("torvalds"))
+    row = by_platform(out)["LinkedIn"]
+    assert row["state"] == "blocked" and row["found"] is None and row["asked"] is False
+    assert row["url"] == "https://www.linkedin.com/in/torvalds" and row["hint"] == pc.BLOCKED_HINT and "not asked" in row["evidence"]
+    assert not any("linkedin" in c for c in calls)

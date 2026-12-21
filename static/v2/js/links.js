@@ -85,6 +85,10 @@ export const TAKEN_GENERIC = "The site's sign-up check says this handle is taken
 export const TAKEN_NOTE = "handle taken, owner unknown";
 // Reddit's API answers "not found" for an account it hides, so that answer is never the last word on a tool's report.
 export const REDDIT_HIDDEN = "Reddit's API has no visible account with this name (a hidden or shadow-banned account looks the same)";
+// A site that would not let CrawlR read the page: the row is a link to check by hand.
+export const BLOCKED_HINT = "CrawlR could not read this. Open the link in a browser to check by hand.";
+// A username tool reported a site whose own page, read by the platform check, says no such account.
+export const PC_GONE = "The platform check read this site's page and it says there is no such account, so this report is probably wrong";
 export const GENERIC_HINT = "This link is the site's homepage. Search the handle on the site itself.";
 export const REGISTERED_HINT = "Found through the site's sign-up or reset form. There is no public page for an email address.";
 export const BREACH_HINT = "No reference page for this breach. Search the address at xposedornot.com to check it.";
@@ -278,6 +282,7 @@ export const KNOWN_EVIDENCE = [
   "The site refused the request.",
   "The site answered with a bot check instead of the page.",
   "The site shows what looks like a no-such-user page, but CrawlR has not confirmed that rule.",
+  "The site's page names any handle it is asked for, a made-up one too, so it does not show that this profile exists.",
   "The link redirects to the site's homepage, which can mean no such user or a members-only page.",
   "The link redirects to an error page, which does not say whether the profile exists.",
   "The link redirects to a search page, not to a profile.",

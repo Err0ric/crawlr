@@ -87,6 +87,13 @@ def one(username, url, site="Site"):
     return run(username, [{"id": "a", "site": site, "url": url}])[0]
 
 
+
+def control_known(pattern="https://example.org/u/{}"):
+    """The made-up handle has been asked of this address pattern already, and the site did not
+    name it. For a test that counts requests and is about something else."""
+    lv._controls[pattern] = (__import__("time").monotonic(), False)
+
+
 # ---- the pure classifier, against what the sites really sent --------------------------
 
 RECORDED = [
@@ -581,6 +588,7 @@ def test_contract_shape_and_every_state(monkeypatch):
 
 
 def test_every_request_is_a_guarded_get_with_navigation_headers(monkeypatch):
+    control_known()
     calls = []
     serve(monkeypatch, {"example.org/u/torvalds": (200, page("torvalds"))}, calls)
     assert one("torvalds", "https://example.org/u/torvalds")["state"] == "verified"
@@ -746,6 +754,7 @@ def test_a_slow_site_times_out_without_holding_up_the_rest(monkeypatch):
 
 
 def test_cache_hit_and_lifetimes(monkeypatch):
+    control_known()
     calls = []
     serve(monkeypatch, {
         "example.org/u/torvalds": (200, page("torvalds")),
@@ -777,6 +786,7 @@ def test_cache_hit_and_lifetimes(monkeypatch):
 # ---- review item 3: one caller cannot plant a verdict for another URL or handle --------
 
 def test_cache_key_is_the_exact_request_and_the_exact_handle(monkeypatch):
+    control_known()
     calls = []
     serve(monkeypatch, {
         # the site is case-sensitive: the uppercase path is a different (missing) page
@@ -800,6 +810,7 @@ def test_cache_key_is_the_exact_request_and_the_exact_handle(monkeypatch):
 
 
 def test_the_same_url_twice_is_fetched_once_and_the_cache_is_bounded(monkeypatch):
+    control_known()
     calls = []
     serve(monkeypatch, {"example.org/u/torvalds": (200, page("torvalds"))}, calls)
     rows = run("torvalds", [{"id": "a", "site": "x", "url": "https://example.org/u/torvalds"},
@@ -1053,3 +1064,59 @@ def test_rate_limit_entry():
 def test_no_em_dashes_in_what_people_read():
     for text in [*lv.EVIDENCE.values(), *lv.HINTS.values(), lv.DEFAULT_HINT]:
         assert chr(0x2014) not in text
+
+
+# ---- the made-up handle: a title that names any handle proves nothing ----------------------
+
+def echo(request):
+    handle = request.url.path.rstrip("/").rsplit("/", 1)[-1]
+    return httpx.Response(200, text=page(f"{handle} | Example"), headers={"content-type": "text/html; charset=utf-8"})
+
+
+def test_a_site_whose_title_names_any_handle_is_not_verified(monkeypatch):
+    calls = []
+    serve(monkeypatch, type("R", (dict,), {"get": lambda self, k, d=None: echo if k.startswith("example.org/u/") else None})(), calls)
+    row = one("torvalds", "https://example.org/u/torvalds")
+    assert row["state"] == "unknown" and "made-up one too" in row["evidence"] and row["final_url"] == ""
+    asked = [c.url.path for c in calls]
+    assert len(asked) == 2 and asked[0] == "/u/torvalds" and asked[1] != "/u/torvalds" and len(asked[1]) == len("/u/") + 15
+    # the pattern is remembered: another handle on the same site costs one request, and is not verified either
+    calls.clear()
+    assert one("samexample", "https://example.org/u/samexample")["state"] == "unknown" and len(calls) == 1
+
+
+def test_a_site_that_tells_handles_apart_stays_verified(monkeypatch):
+    calls = []
+    serve(monkeypatch, {"example.org/u/torvalds": (200, page("torvalds | Example"))}, calls)     # any other address: 404
+    row = one("torvalds", "https://example.org/u/torvalds")
+    assert row["state"] == "verified" and len(calls) == 2
+    calls.clear()
+    lv._cache.clear()
+    assert one("torvalds", "https://example.org/u/torvalds")["state"] == "verified" and len(calls) == 1
+
+
+def test_a_recorded_site_marker_is_not_asked_twice(monkeypatch):
+    calls = []
+    serve(monkeypatch, {"github.com/torvalds": (200, fx("github_found.html"))}, calls)
+    assert one("torvalds", "https://github.com/torvalds", "GitHub")["state"] == "verified" and len(calls) == 1
+
+
+def test_the_control_address_keeps_everything_but_the_handle():
+    pattern, fake, address = lv.control_url("torvalds", "https://example.org/u/Torvalds/")
+    assert pattern == "https://example.org/u/{}/" and address == f"https://example.org/u/{fake}/" and len(fake) == 15
+    pattern, fake, address = lv.control_url("torvalds", "https://torvalds.example.org/")
+    assert pattern == "https://{}.example.org/" and address == f"https://{fake}.example.org/"
+    # the handle twice, or inside a longer word, or not there: no control
+    assert lv.control_url("sam", "https://example.org/sam/sam") == ("", "", "")
+    assert lv.control_url("sam", "https://example.org/u/samuel") == ("", "", "")
+    assert lv.control_url("sam", "https://sample.org/u/sam")[0] == "https://sample.org/u/{}"
+
+
+def test_a_control_that_fails_leaves_the_first_answer(monkeypatch):
+    def flaky(request):
+        if request.url.path == "/u/torvalds":
+            return httpx.Response(200, text=page("torvalds | Example"), headers={"content-type": "text/html"})
+        raise httpx.ConnectTimeout("slow")
+    serve(monkeypatch, type("R", (dict,), {"get": lambda self, k, d=None: flaky})())
+    assert one("torvalds", "https://example.org/u/torvalds")["state"] == "verified"
+    assert not lv._controls
