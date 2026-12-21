@@ -18,7 +18,7 @@ import { parseName, handlePatterns, PATTERN_WORD } from "./names.js";
 import { parseUrl } from "./links.js";
 import { safeThumb, THUMB_MAX_COUNT } from "./present.js";
 
-export const SIMILAR_GROUP = "Similar handles";
+export const SIMILAR_GROUP = "Unverified similar handles";
 export const SIMILAR_BLURB = "Handles close to this one. Nothing has been checked. \"Check which exist\" asks ten sites whether an account exists under each handle. \"Check\" on one handle reads its profiles, to see whether a name or picture lines up with this case. Nothing is requested before a click.";
 export const SIMILAR_SOURCE = "Similar handle check";
 export const MAX_VARIANTS = 16, MAX_STORED = 24, NAME_RESERVED = 6;
@@ -38,6 +38,63 @@ export function similarBase(target, type) {
   const hd = type === "email" ? (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) ? t.split("@")[0].replace(/\+.*$/, "") : "") : type === "username" ? t.replace(/^@/, "") : "";
   return /^[A-Za-z0-9._-]{1,64}$/.test(hd) && !hd.startsWith("-") ? hd : "";
 }
+
+// ---- how common a handle is ----------------------------------------------------------------
+// A short handle, a first name or an ordinary word is held by many people, and so is every
+// spelling of it: a sweep of its variants finds strangers. handleCommonality() says so before
+// a sweep is offered. `bits` is a rough count of how much the handle narrows things down: about
+// 4.7 a letter for a made-up string, and what a pick from a few thousand names or words is worth
+// when the handle is one, plus its digits. Below LOW_BITS the handle is common.
+export const LOW_BITS = 28;
+const COMMON_NAMES = new Set(("james john robert michael william david richard joseph thomas charles chris christopher daniel matthew anthony mark donald steven paul andrew joshua kenneth kevin brian george edward ronald timothy jason jeffrey ryan jacob gary nicholas eric jonathan stephen larry justin scott brandon benjamin samuel gregory frank alexander raymond patrick jack dennis jerry tyler aaron jose adam henry nathan douglas zachary peter kyle walter ethan jeremy harold keith christian roger noah gerald carl terry sean austin arthur lawrence jesse dylan bryan joe jordan billy bruce albert willie gabriel logan alan juan wayne roy ralph randy eugene vincent russell elijah louis bobby philip johnny alex sam ben max luke mike dave dan tom tim bob jim nick matt steve tony greg ray leo liam mason oliver lucas oscar felix hugo ivan omar ali ahmed mohamed carlos luis pedro diego marco paolo hans lars sven "
+  + "mary patricia jennifer linda elizabeth barbara susan jessica sarah karen nancy lisa betty margaret sandra ashley kimberly emily donna michelle dorothy carol amanda melissa deborah stephanie rebecca sharon laura cynthia kathleen amy shirley angela helen anna brenda pamela nicole emma samantha katherine christine debra rachel catherine carolyn janet ruth maria heather diane virginia julie joyce victoria olivia kelly christina lauren joan evelyn judith megan cheryl andrea hannah martha jacqueline frances gloria ann teresa kathryn sara janice jean alice madison doris abigail julia judy grace denise amber marilyn beverly danielle theresa sophia marie diana brittany natalie isabella charlotte rose alexis kayla mia zoe eva lily ella chloe kate amy lucy ruby ivy nina lena lara sofia elena anya yuki mei fatima aisha priya").split(" "));
+const COMMON_WORDS = new Set(("admin administrator user username test tester guest info hello world love lover life live game gamer gaming player king queen prince princess angel shadow ghost ninja dragon wolf tiger lion eagle hawk bear fox cat dog bird fish shark snake spider star moon sun sky fire flame ice water earth wind storm rain snow night dark light black white red blue green gold silver music art artist photo photos video film movie book books news tech code coder data web net online digital studio design media travel food coffee pizza beer wine sport sports football soccer golf tennis racing bike car auto home house garden family baby mom dad boy girl man woman kid kids friend happy lucky crazy cool sweet nice super mega ultra best real true free open pro master boss chief hero legend magic dream hope faith peace power money cash rich smart genius nerd geek hacker pirate rebel devil demon zombie robot alien space rocket planet ocean river mountain forest desert island city london paris berlin tokyo texas vegas "
+  + "apple orange banana cherry lemon mango peach berry candy sugar honey cookie cake bread butter cheese bacon chicken monkey panda koala rabbit bunny kitty kitten puppy horse pony unicorn phoenix falcon raven crow viper cobra panther jaguar turtle dolphin whale summer winter spring autumn sunny cloud thunder lightning shadow silent secret mystic cosmic atomic turbo nitro pixel retro neon cyber crypto bitcoin trader doctor nurse teacher student writer author reader singer dancer drummer driver pilot captain soldier warrior knight hunter sniper killer slayer wizard witch vampire monster beast savage chaos havoc venom toxic blaze frost storm rogue bandit joker ace alpha beta omega delta sigma prime elite royal noble golden diamond crystal ruby emerald pearl flower rose lily daisy violet").split(" "));
+// { bits, low, why }: `why` is a plain phrase for the page, "" when the handle is not common.
+export function handleCommonality(handle) {
+  const s = lc(String(handle ?? "").replace(/^@/, "")), core = s.replace(/[._-]/g, ""), m = core.match(/^(.*?)(\d*)$/), letters = m[1], digits = m[2];
+  if (!core) return { bits: 0, low: true, why: "it is empty" };
+  const known = COMMON_NAMES.has(letters) ? "a common first name" : COMMON_WORDS.has(letters) ? "an ordinary word" : "";
+  const pool = (/[a-z]/.test(core) ? 26 : 0) + (/\d/.test(core) ? 10 : 0);
+  const bits = known ? 12 + digits.length * Math.log2(10) : core.length * Math.log2(pool || 1);
+  const low = bits < LOW_BITS;
+  const short = core.length <= 5 ? `it is short (${plural(core.length, "character")})` : "";
+  const why = !low ? "" : known ? `it is ${known}${digits ? ` with ${plural(digits.length, "digit")}` : ""}` : short || "it has few distinct characters";
+  return { bits: Math.round(bits * 10) / 10, low, why };
+}
+// Whether the sweep of a handle's spellings is offered. A common handle needs a second anchor
+// first: something else the case knows about the person, to tell them from the other holders.
+//   anchors: { email, name, location, bio } as the case has them ("" when it has none)
+//   -> { locked, why, anchor }  locked: no sweep is offered, and `why` says what would lift it
+export const GATE_LIFT = "It is offered once the case has a second anchor: a name, a location or a bio on the primary identity, or an email address as the target.";
+export function sweepGate(handle, anchors = {}) {
+  const c = handleCommonality(handle), a = isObj(anchors) ? anchors : {};
+  const anchor = a.email ? "an email address" : line(a.name, 100) ? "a name" : line(a.location, 100) ? "a location" : line(a.bio, 500).length >= 12 ? "a bio" : "";
+  if (!c.low) return { locked: false, why: "", anchor };
+  return anchor ? { locked: false, why: `This handle is common (${c.why}). The check is offered because the case has ${anchor} to tell this person from the other holders.`, anchor }
+    : { locked: true, why: `This handle is common: ${c.why}. Its spellings are held by many people, so asking which exist would mostly find strangers. ${GATE_LIFT} "Check" on one handle still reads that handle alone.`, anchor: "" };
+}
+
+// ---- one root for the spellings of a handle ------------------------------------------------------
+// Handles found elsewhere in a case (on a link page, in a bio) are often the searched handle
+// in another site's spelling. handleRoot() folds the differences a person makes between sites:
+// case, separators, a decoration in front or behind, trailing digits and digits read as letters.
+// A decoration is taken off at a separator, or when it is long enough to be no part of a word.
+const ROOT_FRONT = [/^(?:the[._-]?real|official)[._-]*(?=.{3,})/, /^(?:the|real|its|i[._-]?am|im|mr|mrs|ms|dr)[._-]+(?=.{3,})/, /^(?:the|real)(?=[a-z0-9]{5,}$)/];
+const ROOT_BACK = [/(?<=.{3,})[._-]*official$/, /(?<=.{3,})[._-]+(?:real|dev|sec|hq|tv|yt|xo|x)$/];
+export function handleRoot(handle) {
+  let s = lc(String(handle ?? "").replace(/^@/, ""));
+  if (!s) return "";
+  // Digits at the end only are a number put on, and come off. Digits inside are letters written as digits.
+  const head = s.replace(/[._-]*\d+$/, ""), inner = /\d/.test(head);
+  if (!inner && head.replace(/[._-]/g, "").length >= 3) s = head;
+  for (const re of ROOT_FRONT) { const t = s.replace(re, ""); if (t !== s) { s = t; break; } }
+  for (const re of ROOT_BACK) { const t = s.replace(re, ""); if (t !== s) { s = t; break; } }
+  s = s.replace(/[._-]/g, "");
+  return inner ? s.replace(/[013457]/g, (d) => LEET[d]) : s;
+}
+// Two handles that are spellings of one another, and not the same string.
+export const sameRoot = (a, b) => { const x = handleRoot(a), y = handleRoot(b); return x.length >= 4 && x === y && lc(a).replace(/^@/, "") !== lc(b).replace(/^@/, ""); };
 
 // ---- variants ----------------------------------------------------------------------------
 // Each rule gives a value, a reason in plain words and a rank: lower is more plausible.
@@ -132,7 +189,7 @@ export function handleVariants(handle) {
   }
 
   // A few common decorations put on, for a plain word only.
-  if (alpha && s.length >= 3 && !/^(the|real|its|official)|official$/.test(s)) { add(`real${s}`, 'with "real" in front', 60); add(`the${s}`, 'with "the" in front', 61); add(`${s}official`, 'with "official" at the end', 62); }
+  if (alpha && s.length >= 3 && !/^(the|real|its|official)|official$/.test(s)) { add(`real${s}`, 'with "real" in front', 60); add(`the${s}`, 'with "the" in front', 61); add(`${s}official`, 'with "official" at the end', 62); add(`${s}dev`, 'with "dev" at the end', 63); add(`${s}sec`, 'with "sec" at the end', 64); }
 
   const seen = new Set(), out = [];
   // close: the handle with something taken off or read differently, which is likelier than one with something put on.
@@ -236,7 +293,7 @@ export function sweepRow(sweep, variant) {
 }
 // How the group is drawn: confirmed handles and the ones the investigator read are shown, the
 // rest are behind the toggle. opts.busy: a sweep is in flight. opts.error: why the last one failed.
-export function similarTier(items, sweep, { busy = false, error = "" } = {}) {
+export function similarTier(items, sweep, { busy = false, error = "", gate = null } = {}) {
   const rows = (items || []).filter((i) => i.tier === "similar");
   const front = rows.filter((r) => r.sim.front).length, rest = rows.length - front;
   const hits = rows.filter((r) => r.sim.exists?.hits.length).length;
@@ -245,15 +302,15 @@ export function similarTier(items, sweep, { busy = false, error = "" } = {}) {
   const said = sweep && asked ? `${plural(asked, "handle")} asked on ${n} sites: ${hits ? `${hits} ${hits === 1 ? "has" : "have"} an account` : "none has an account there"}. ${EXISTS_CAVEAT}${skipped ? ` ${plural(skipped, "handle")} not asked: the allowance for now was used up.` : ""}` : sweep && skipped ? "No handle was asked: the allowance for now was used up." : "";
   return {
     blurb: similarBlurb(items),
-    note: [error ? `The check did not run: ${error}` : "", said, SWEEP_LEFT_OUT].filter(Boolean).join(" "),
-    ...(sweep && asked ? { count: `${hits} confirmed of ${rows.length}` } : {}),
+    note: [error ? `The check did not run: ${error}` : "", gate?.why || "", said, gate?.locked ? "" : SWEEP_LEFT_OUT].filter(Boolean).join(" "),
+    ...(sweep && asked ? { count: `${hits} with an account of ${rows.length}` } : {}),
     preview: front,
-    moreLabel: sweep && asked ? `Show ${plural(rest, "handle")} with no confirmed account` : `Show the ${plural(rest, "handle")}`,
-    ...(offered ? { action: { attr: "data-sim-sweep", label: busy ? "Checking…" : sweep && asked ? "Check again" : `Check which exist (${plural(offered, "handle")})`, busy } } : {}),
+    moreLabel: sweep && asked ? `Show ${plural(rest, "handle")} with no account found` : `Show the ${plural(rest, "handle")}`,
+    ...(offered && !gate?.locked ? { action: { attr: "data-sim-sweep", label: busy ? "Checking…" : sweep && asked ? "Check again" : `Check which exist (${plural(offered, "handle")})`, busy } } : {}),
   };
 }
 // What the live region says about a sweep.
-export const sweepStatus = (items, sweep) => { const t = similarTier(items, sweep); return t.note.replace(` ${SWEEP_LEFT_OUT}`, ""); };
+export const sweepStatus = (items, sweep, gate = null) => { const t = similarTier(items, sweep, { gate }); return t.note.replace(` ${SWEEP_LEFT_OUT}`, ""); };
 
 // ---- the stored checks ---------------------------------------------------------------------
 // The sites a probe may name, and the profile address for a handle on each. An address is always
@@ -495,7 +552,7 @@ export function sourceStates(e) {
 export function probeStatus(variant, phase, e) {
   if (phase === "loading") return `Checking the handle ${variant}.`;
   if (phase === "added") return `Added to this case from the handle ${variant}.`;
-  if (phase === "removed") return `Removed from this case. The handle ${variant} stays under Similar handles.`;
+  if (phase === "removed") return `Removed from this case. The handle ${variant} stays under Unverified similar handles.`;
   return e ? `Checked the handle ${variant}. ${variantSummary(e)}` : `The handle ${variant} could not be checked.`;
 }
 // One line for the brief, only once something was checked in this browser.

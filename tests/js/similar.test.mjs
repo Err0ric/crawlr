@@ -37,9 +37,9 @@ const THUMB = fx("identity-extras").avatarHash.results.find((r) => r.thumb).thum
   }
   // torvalds: a plain word. Nothing to take off, so the name comes first, then things put on.
   const tv = similarHandles("torvalds", { name: "Linus Torvalds" });
-  ok(tv.map((x) => x.value).join() === "linustorvalds,linus.torvalds,linus_torvalds,ltorvalds,linust,torvaldslinus,torvalds_,_torvalds,t0rvalds,torv4lds,t0rv4ld5,realtorvalds,thetorvalds,torvaldsofficial", "torvalds with the name Linus Torvalds");
+  ok(tv.map((x) => x.value).join() === "linustorvalds,linus.torvalds,linus_torvalds,ltorvalds,linust,torvaldslinus,torvalds_,_torvalds,t0rvalds,torv4lds,t0rv4ld5,realtorvalds,thetorvalds,torvaldsofficial,torvaldsdev,torvaldssec", "torvalds with the name Linus Torvalds");
   ok(tv[0].reason === "built from the name on the primary profile (given name + family name)" && tv.find((x) => x.value === "t0rvalds").reason === "the letter o written as 0", "a name variant and a letter variant say what they are");
-  ok(values("torvalds").join() === "torvalds_,_torvalds,t0rvalds,torv4lds,t0rv4ld5,realtorvalds,thetorvalds,torvaldsofficial", "torvalds with no name on the primary profile");
+  ok(values("torvalds").join() === "torvalds_,_torvalds,t0rvalds,torv4lds,t0rv4ld5,realtorvalds,thetorvalds,torvaldsofficial,torvaldsdev,torvaldssec", "torvalds with no name on the primary profile");
   // Err0ric: the digit read as a letter is the likeliest variant.
   const er = similarHandles("Err0ric", { name: "Eric Henderson" });
   ok(er[0].value === "erroric" && er[0].reason === "the 0 read as the letter o", "Err0ric gives erroric first");
@@ -251,7 +251,7 @@ const erroric = (added = []) => ({ erroric: entry("erroric", [prof("GitHub", { n
   ok(acc && acc.site === "GitHub" && acc.status === "linked" && acc.url === "https://github.com/erroric" && /added from a similar handle check \(same picture as the GitHub profile\)/.test(acc.note) && ai.accounts.filter((x) => x.handle).length === 1, "the AI gets the added account with the handle it is under and why it was added");
   ok(!("similar" in ai) && !JSON.stringify(ai).includes("Jordan Unrelated") && aiSignature(c2, T, "username") !== aiSignature(c1, T, "username"), "nothing else from the checks is sent, and an added profile changes the report signature");
   const md = caseMarkdown({ collected: c2, target: T, type: "username" });
-  ok(md.includes("## Similar handles (") && /\[GitHub\]\(https:\/\/github\.com\/erroric\) · under the handle erroric, added from a similar handle check/.test(md) && md.includes("- erroric · the 0 read as the letter o · 3 profiles read: 1 added to this case, 2 could not be compared."), "the Markdown export has the added row and the similar handles with their results");
+  ok(md.includes("## Unverified similar handles (") && /\[GitHub\]\(https:\/\/github\.com\/erroric\) · under the handle erroric, added from a similar handle check/.test(md) && md.includes("- erroric · the 0 read as the letter o · 3 profiles read: 1 added to this case, 2 could not be compared."), "the Markdown export has the added row and the similar handles with their results");
   // through a case file and back
   const back = parseCaseFile(JSON.stringify(buildCaseFile({ mode: "investigate", target: T, type: "username", collected: c2 }))).entry.results;
   ok(!buildEvidence(back, T, "username").items.some((i) => /~/.test(i.key)) && back.similar.erroric.added.length === 0 && back.similar.erroric.from_file === true, "a case file carries the check, never the add: the investigator checks and adds again here");
@@ -482,7 +482,7 @@ const erroric = (added = []) => ({ erroric: entry("erroric", [prof("GitHub", { n
 
   const tier = similarTier(ev.items, sweep), before = similarTier(plain.items, null);
   ok(before.preview === 0 && /^Check which exist \(\d+ handles\)$/.test(before.action.label) && before.action.attr === "data-sim-sweep" && before.note === SWEEP_LEFT_OUT && !("count" in before) && /^Show the \d+ handles$/.test(before.moreLabel), "before a sweep: one button, every handle behind the toggle, and the note on what is left out");
-  ok(tier.preview === 1 && tier.count === `1 confirmed of ${rows.length}` && tier.action.label === "Check again" && tier.moreLabel === `Show ${rows.length - 1} handles with no confirmed account`, "after a sweep: the confirmed handle is shown and the rest are behind the toggle");
+  ok(tier.preview === 1 && tier.count === `1 with an account of ${rows.length}` && tier.action.label === "Check again" && tier.moreLabel === `Show ${rows.length - 1} handles with no account found`, "after a sweep: the confirmed handle is shown and the rest are behind the toggle");
   ok(tier.note.startsWith(`3 handles asked on 10 sites: 1 has an account. ${EXISTS_CAVEAT} 1 handle not asked: the allowance for now was used up.`) && tier.note.endsWith(SWEEP_LEFT_OUT) && !sweepStatus(ev.items, sweep).includes(SWEEP_LEFT_OUT), "the note counts what was asked and says an existing account is not the same person");
   ok(similarTier(plain.items, null, { busy: true }).action.busy && similarTier(plain.items, null, { error: "Too many requests." }).note.startsWith("The check did not run: Too many requests."), "busy and a failed sweep are said");
   // A handle the investigator read stays in front without a hit.
@@ -495,7 +495,7 @@ const erroric = (added = []) => ({ erroric: entry("erroric", [prof("GitHub", { n
   renderTiers(box, ev.items, tiers(tier), new Set(), "");
   const html = box.innerHTML.replace(/\s+/g, " "), sec = html.slice(html.indexOf('data-tier="similar"'));
   ok(/<section class="tier\s+clipped" data-tier="similar">/.test(html) && (sec.match(/class="ev [^"]*ev-extra/g) || []).length === rows.length - 1 && !new RegExp(`ev-extra[^>]*data-row="similar:${b}"`).test(sec), "the group shows the confirmed handle and hides the rest behind the toggle");
-  ok(sec.includes(`data-show-all data-label="Show ${rows.length - 1} handles with no confirmed account"`) && /<button type="button" class="btn btn-sm tier-act" data-sim-sweep\s*>Check again<\/button>/.test(sec) && sec.includes("1 confirmed of"), "the toggle, the button and the count are drawn");
+  ok(sec.includes(`data-show-all data-label="Show ${rows.length - 1} handles with no account found"`) && /<button type="button" class="btn btn-sm tier-act" data-sim-sweep\s*>Check again<\/button>/.test(sec) && sec.includes("1 with an account of"), "the toggle, the button and the count are drawn");
   ok(sec.includes('<span class="cp">Account exists</span>') && sec.includes(`href="https://github.com/${b}"`) && sec.includes(`href="https://gitlab.com/${b}"`) && !sec.includes(`href="https://www.reddit.com/user/${b}"`) && !/same person<\/span>\s*<span class="cp[^"]*tone-(linked|match)/.test(sec), "a hit is labelled Account exists with a link per site, and no link where the site did not confirm");
   ok(!/<img/.test(sec.slice(0, sec.indexOf("</section>"))) && (sec.match(/data-sim-check=/g) || []).length === rows.length, "no image is loaded, and every handle keeps its own Check");
   renderTiers(box, plain.items, tiers(before), new Set(), "");
@@ -506,6 +506,49 @@ const erroric = (added = []) => ({ erroric: entry("erroric", [prof("GitHub", { n
   // a case file never brings a sweep with it
   const file = parseCaseFile(JSON.stringify(buildCaseFile({ mode: "investigate", target: T, type: "username", collected: c })));
   ok(file.entry && !("similarSweep" in file.entry.results), "a sweep in a case file is dropped: it is asked again in this browser");
+}
+
+// ---- how common a handle is, and the gate on the sweep --------------------------------------------
+{
+  const C = (h) => S.handleCommonality(h);
+  ok(C("sam").low && C("john").low && /common first name/.test(C("john").why) && C("john12").low && /with 2 digits/.test(C("john12").why) && C("dragon").low && /ordinary word/.test(C("dragon").why), "a first name, with or without a couple of digits, and an ordinary word are common");
+  ok(C("x9k2m").low && /short \(5 characters\)/.test(C("x9k2m").why) && C("a.b").low && C("q_w-z.x").low && C("").low, "five characters or fewer is common, however odd they are, and separators do not count");
+  ok(!C("samexample").low && C("samexample").why === "" && !C("err0ric").low && !C("darkwolf").low && !C("john198705").low && !C("sam_example").low, "a longer made-up handle, two words together and a name with many digits are not");
+  ok(C("john").bits < C("john12").bits && C("john12").bits < C("john1987").bits && C("abcdef").bits > S.LOW_BITS && C("abcde").bits < S.LOW_BITS && C("@John").low && C("JOHN").low, "more characters narrow it down more, and case and the @ do not matter");
+  const locked = S.sweepGate("john", {}), lifted = S.sweepGate("john", { name: "John Example" });
+  ok(locked.locked && /common: it is a common first name/.test(locked.why) && locked.why.includes(S.GATE_LIFT) && /"Check" on one handle still reads that handle alone\.$/.test(locked.why), "a common handle with nothing else known is not swept, and the page says what would lift that");
+  ok(!lifted.locked && lifted.anchor === "a name" && /because the case has a name/.test(lifted.why) && S.sweepGate("john", { email: true }).anchor === "an email address" && S.sweepGate("john", { location: "Lisbon" }).anchor === "a location" && S.sweepGate("john", { bio: "Maps and bread, mostly." }).anchor === "a bio", "a name, an email case, a location or a bio lifts it, and the page says which");
+  ok(S.sweepGate("john", { bio: "hi" }).locked && S.sweepGate("john", { name: "   " }).locked && S.sweepGate("john", { name: 7, location: {}, bio: [] }).locked && S.sweepGate("john", null).locked, "a few characters of bio, blanks and values that are not text are not an anchor");
+  ok(!S.sweepGate("samexample", {}).locked && S.sweepGate("samexample", {}).why === "", "a distinctive handle is never gated and says nothing");
+  const rows = S.similarItems({ handle: "john" });
+  const shut = S.similarTier(rows, null, { gate: locked }), open = S.similarTier(rows, null, { gate: lifted }), plain = S.similarTier(rows, null);
+  ok(!shut.action && shut.note.startsWith("This handle is common") && !shut.note.includes("Instagram, X, TikTok") && open.action && /^Check which exist/.test(open.action.label) && open.note.includes("because the case has a name") && plain.action, "a locked group has no sweep button and says why; a lifted one has the button and says what lifted it");
+  ok(rows.length > 0 && rows.every((r) => r.action.label === "Investigate this"), "each handle can still be looked at alone");
+}
+// ---- one root for the spellings of a handle ---------------------------------------------------------
+{
+  const R = S.handleRoot;
+  ok(["sam_example", "Sam.Example", "samexample99", "sam-example_2024", "real_sam.example", "thereal.samexample", "SamExampleOfficial", "sam_example_dev", "samexample_sec", "dr.sam_example", "realsamexample", "s4m3x4mpl3"].every((h) => R(h) === "samexample"), "separators, case, trailing digits, a decoration and digits read as letters are set aside");
+  ok(R("dragon") === "dragon" && R("theory") === "theory" && R("qwzx") === "qwzx" && R("realtor") === "realtor" && R("mrsmith") === "mrsmith" && R("") === "" && R(null) === "" && R("42") === "42" && R("ab12") === "ab12", "a word that only begins like a decoration is left whole, and a handle is never emptied");
+  ok(S.sameRoot("sam_example", "samexample99") && S.sameRoot("err0ric", "erroric") && S.sameRoot("thereal.samexample", "SamExampleOfficial"), "two spellings of one handle have the same root");
+  ok(!S.sameRoot("samexample", "samexample") && !S.sameRoot("SamExample", "@samexample") && !S.sameRoot("sam", "sam1") && !S.sameRoot("samexample", "samexamples") && !S.sameRoot("samexample", "tomexample") && !S.sameRoot("", ""), "the handle itself, a root of three letters and a different word are not");
+  ok(S.handleVariants("samexample").some((v) => v.value === "samexampledev" && /"dev" at the end/.test(v.reason)) && S.handleVariants("samexample").some((v) => v.value === "samexamplesec"), "dev and sec at the end are offered, after the likelier spellings");
+}
+
+// ---- the gate and the spelling note, in a case ------------------------------------------------------
+{
+  ok(buildEvidence({}, "john", "username").similarGate.locked === true && buildEvidence({}, "samexample", "username").similarGate.locked === false && buildEvidence({}, "john@example.org", "email").similarGate.anchor === "an email address" && buildEvidence({}, "example.org", "domain").similarGate === null, "a case carries the gate for its handle: locked for a common one, lifted in an email case, none where there are no similar handles");
+  // Two profiles tied by the same picture are the case's primary identity; one profile nothing ties is not.
+  const row = (source, site, host, extra = {}) => ({ site, source, handle: "john", url: `https://${host}/john`, state: "found", display_name: "", bio: "", stats: {}, avatar_hash: "0f1e2d3c4b5a6978", avatar_state: "ok", ...extra });
+  const two = (extra = {}) => ({ username: "john", cached: false, profiles: [row("gitlab", "GitLab", "gitlab.com", extra), row("codeberg", "Codeberg", "codeberg.org")], sources: { gitlab: { site: "GitLab", state: "found" }, codeberg: { site: "Codeberg", state: "found" } } });
+  const one = { username: "john", cached: false, profiles: [row("gitlab", "GitLab", "gitlab.com", { location: "Lisbon" })], sources: { gitlab: { site: "GitLab", state: "found" } } };
+  ok(buildEvidence({ profiles: two() }, "john", "username").similarGate.locked && buildEvidence({ profiles: two({ location: "Lisbon" }) }, "john", "username").similarGate.anchor === "a location" && buildEvidence({ profiles: two({ bio: "Maps and bread, mostly." }) }, "john", "username").similarGate.anchor === "a bio" && buildEvidence({ profiles: one }, "john", "username").similarGate.locked, "a location or a bio on the primary identity lifts the gate; one on a profile nothing ties to the case does not");
+  const tiers = (c) => ledgerTiers("john", "username", c).find((t) => t.id === "similar");
+  ok(tiers({}).title === "Unverified similar handles" && tiers({}).open === false, "the group is named for what it holds and stays closed");
+  const sx = { username: "samexample", cached: false, sources: { gitlab: { site: "GitLab", state: "found" } }, profiles: [{ site: "GitLab", source: "gitlab", handle: "samexample", url: "https://gitlab.com/samexample", state: "found", display_name: "Sam Example", bio: "", stats: {},
+    accounts: [{ site: "GitHub", handle: "sam-example99", url: "https://github.com/sam-example99", proof: "listed" }, { site: "X", handle: "tomexample", url: "https://x.com/tomexample", proof: "listed" }] }] };
+  const leads = buildEvidence({ profiles: sx }, "samexample", "username").items.filter((i) => i.tier === "lead" && i.lead.kind === "handle");
+  ok(leads.find((l) => l.lead.value === "sam-example99")?.spelling === true && / · a spelling of the searched handle$/.test(leads.find((l) => l.lead.value === "sam-example99").meta) && leads.find((l) => l.lead.value === "tomexample") && !leads.find((l) => l.lead.value === "tomexample").spelling, "a handle a profile lists that is the searched handle in another spelling says so, and another handle does not");
 }
 
 console.log(bad ? `${bad} of ${n} similar handle checks failed` : `${n}/${n} similar handle checks passed`);

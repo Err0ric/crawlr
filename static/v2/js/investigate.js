@@ -321,7 +321,7 @@ function renderLedger(opts = {}) {
   // The adult group says what its count is made of, under its heading.
   // A case the minor guard stopped has one row in that group's place, open, saying why.
   const stopped = adultItems(items).some(isBlockRow);
-  const tiers = nameTierView(ledgerTiers(state.target, state.type, state.collected).map((t) => (t.id === "adult" ? (stopped ? { ...t, open: true, count: "not checked", blurb: NOT_RUN_KINDS.includes(readBlock(state.collected.adultBlock)?.kind) ? NOT_RUN_BLURB : NOT_CHECKED_BLURB } : { ...t, note: adultSummary(adultItems(items)) }) : t.id === "similar" ? { ...t, ...similarTier(items, readSweep(state.collected.similarSweep, similarBase(state.target, state.type)), { busy: sweepBusy, error: sweepError.target === state.target ? sweepError.text : "" }) }
+  const tiers = nameTierView(ledgerTiers(state.target, state.type, state.collected).map((t) => (t.id === "adult" ? (stopped ? { ...t, open: true, count: "not checked", blurb: NOT_RUN_KINDS.includes(readBlock(state.collected.adultBlock)?.kind) ? NOT_RUN_BLURB : NOT_CHECKED_BLURB } : { ...t, note: adultSummary(adultItems(items)) }) : t.id === "similar" ? { ...t, ...similarTier(items, readSweep(state.collected.similarSweep, similarBase(state.target, state.type)), { busy: sweepBusy, error: sweepError.target === state.target ? sweepError.text : "", gate: ev.similarGate }) }
     // After a pick the rows that moved to another person are shown, not folded away.
     : t.id === "different" && ev.identity.picked ? { ...t, open: true }
     // Unverified leads stay closed beside a Linked group. With nothing Linked they are what the case has, so they are shown.
@@ -1553,8 +1553,9 @@ function simToggle(b, on) {
 async function simSweep(b) {
   if (!simOk() || sweepBusy || b.getAttribute("aria-disabled") === "true") return;
   const target = state.target, base = similarBase(state.target, state.type);
-  const asked = sweepList(evidence().items);
-  if (!asked.length) return;
+  const now = evidence(), asked = sweepList(now.items);
+  // A common handle with no second anchor is not swept (sweepGate in similar.js): the button is not drawn, and a stray click asks nothing.
+  if (!asked.length || now.similarGate?.locked) return;
   sweepBusy = true; sweepError = { target: "", text: "" };
   b.setAttribute("aria-disabled", "true"); b.textContent = "Checking…";
   profileLive.textContent = `Asking ten sites which of ${asked.length} similar handles have an account.`;
@@ -1569,7 +1570,7 @@ async function simSweep(b) {
   renderLedger({ keep: true });
   const sec = $$("#ledger .tier").find((t) => t.dataset.tier === "similar");
   sec?.querySelector("[data-sim-sweep]")?.focus({ preventScroll: true });
-  profileLive.textContent = sweep ? sweepStatus(evidence().items, sweep) : `The check did not run: ${failed}`;
+  profileLive.textContent = sweep ? sweepStatus(evidence().items, sweep, evidence().similarGate) : `The check did not run: ${failed}`;
 }
 $("#ledger").addEventListener("click", (e) => {
   const all = e.target.closest("[data-sim-sweep]");
