@@ -415,7 +415,7 @@ _BIO_FIELDS = {
 ALWAYS_READ = tuple(_BIO_FIELDS)      # asked even when a username tool reported the site: that report reads no bio
 _NO_BIO = {"no bio yet", "no bio yet."}
 # A link-in-bio address typed into a bio without its scheme.
-_BARE_LINK = re.compile(r"(?<![\w@/.-])((?:linktr\.ee|beacons\.ai|bio\.link|lnk\.bio)/[A-Za-z0-9._-]{1,60}|[a-z0-9-]{1,60}\.carrd\.co)\b", re.I)
+_BARE_LINK = re.compile(r"(?<![\w@/.-])((?:linktr\.ee|beacons\.ai|bio\.link|lnk\.bio|solo\.to|taplink\.cc|campsite\.bio|guns\.lol)/[A-Za-z0-9._-]{1,60}|[a-z0-9-]{1,60}\.carrd\.co)\b", re.I)
 _TYPED_LINK = re.compile(r"\bhttps?://[^\s<>\"')\]]{4,300}", re.I)
 MAX_BIO_LINKS = 6
 

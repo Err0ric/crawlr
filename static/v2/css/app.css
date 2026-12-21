@@ -586,6 +586,9 @@ kbd { font: var(--fs-0) var(--mono); padding: 1px 5px; border: 1px solid var(--l
 .hops li::before { content: counter(hop); position: absolute; left: 14px; top: 9px; width: 20px; color: var(--ink-4); font: 12px var(--mono); text-align: right; }
 .hop-main { overflow-wrap: anywhere; }
 .hop-meta { color: var(--ink-3); font-size: var(--fs-0); margin-top: 2px; }
+/* The accounts one link-in-bio page lists, checked on a click (Sources card). */
+.link-hop { margin: 4px 0 6px; }
+.link-hop .btn { margin: 2px 0; }
 .pill.bad { color: var(--bad); }
 .tag.bad { color: var(--bad); background: var(--bad-bg); }
 
