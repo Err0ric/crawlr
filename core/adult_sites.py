@@ -37,6 +37,10 @@ PLATFORMS = {
     "fetlife.com": "adult", "justfor.fans": "adult", "loyalfans.com": "adult",
     "tinder.com": "dating", "bumble.com": "dating", "hinge.co": "dating", "okcupid.com": "dating",
     "pof.com": "dating", "plentyoffish.com": "dating", "grindr.com": "dating",
+    # Link hubs used mostly by adult creators. On this list so no ordinary path reads one; the
+    # adult pass reads them on a click (modules/adult_leads.py).
+    "allmylinks.com": "adult", "getallmylinks.com": "adult", "gaml.io": "adult", "hoo.be": "adult",
+    "direct.me": "adult", "mylinks.ai": "adult",
 }
 
 # In Sherlock's or Maigret's data without an adult flag or tag. (name in the data, host, category)

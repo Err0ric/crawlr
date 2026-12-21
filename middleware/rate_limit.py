@@ -53,6 +53,9 @@ RATE_LIMITS = {
     "/api/recon/bluesky-history": (10, 60),  # on a click: one handle, 2 requests (Bluesky's resolver, plc.directory) and at most one DNS question, cached for six hours
     "/api/recon/link-hop": (6, 60),          # on a click: up to 8 accounts one link page lists, one reader each, each reader cached for a day
     "/api/recon/commit-emails": (10, 60),    # one account on GitLab, Codeberg or Gitea.com per click: at most 5 requests, cached for a day
+    "/api/recon/adult-hubs": (4, 60),          # opt-in, on a click: up to 3 hub pages and 4 link pages, 600 KB each
+    "/api/recon/adult-promo-search": (4, 60),  # opt-in, on a click: the caller's own Brave key, 1 request
+    "/api/recon/adult-archive": (6, 60),       # opt-in, on a click: 2 requests to the Internet Archive
     "/api/recon/adult-check": (10, 60),      # opt-in: up to 7 fetches plus a canary per call, 300 KB each, cached for a day
     "/api/recon/verify-links": (12, 60),     # up to 25 page fetches per call, 300 KB each, cached for a day
     "/api/recon/web-search": (6, 60),        # the caller's own Brave key: 1 request per call, on a click only

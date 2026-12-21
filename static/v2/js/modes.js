@@ -41,7 +41,8 @@ export const MODE = {
     confirmYes: "Switch on adult sites",
     confirm: [
       "For every username case, once the ordinary sources have run and the profiles they found have been checked, Sherlock, Maigret and an adult site check will ask adult and dating sites.",
-      "These are existence checks only, shown as text: a match shows a handle is taken there, not who owns it. No picture or post is ever loaded.",
+      "These are existence checks, shown as text: a match shows a handle is taken there, not who owns it. No picture or post is ever loaded.",
+      "On a click, CrawlR can also read the handle's own link pages and bios for the adult accounts they point to, and say so only where a page tied to the person lists the account. A search result is never treated as proof.",
       "They are not run for a handle that states an age under 18, and not when a profile found for the handle suggests a minor. There is no way around that. Use this only for lawful purposes.",
     ],
   },

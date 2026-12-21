@@ -1027,6 +1027,9 @@ details.more[open] > summary { margin-bottom: 6px; }
 .switch input:disabled { cursor: not-allowed; }
 .switch input:disabled + span { opacity: .55; }
 .site-glyph { display: inline-grid; place-items: center; min-width: 22px; height: 18px; padding: 0 3px; margin-right: 8px; border-radius: var(--r-1); background: var(--bg-hover); box-shadow: 0 0 0 1px var(--line) inset; font: 600 var(--fs-0) var(--mono); color: var(--ink-2); vertical-align: 1px; }
+.adult-tools { display: grid; gap: 8px; margin: 4px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-2); }
+.adult-tool { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--fs-1); color: var(--ink-2); }
+.adult-tool > span { flex: 1 1 260px; min-width: 0; }
 .adult-list { margin: 6px 0 0; padding: 0; list-style: none; font-size: var(--fs-1); }
 .adult-list li { padding: 3px 0; overflow-wrap: anywhere; }
 @media print {

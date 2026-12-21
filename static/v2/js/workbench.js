@@ -234,6 +234,16 @@ export function blueskyHtml(it) {
   const row = (r) => h`<li class="ce-row"><span class="ce-main"><span class="ce-addr">${r.handle}</span><span class="ed-prov">${r.current ? "current" : "earlier"}</span></span><span class="ce-how">${r.span}</span></li>`;
   return h`<div class="ev-arch ev-ce ${v.retry ? "unknown" : ""}" data-look="bluesky" tabindex="-1"><b>Bluesky handle history</b><span>${v.text}</span>${raw(again)}${v.rows.length ? raw(h`<ul class="ce-list" aria-label="Handles of the Bluesky account ${v.handle}">${raw(v.rows.map(row).join(""))}</ul><p class="ce-note">${v.note}</p>`) : ""}</div>`;
 }
+// The three lookups of the adult group (adultLeadsView in adult.js): read the link hubs, one web
+// search with the investigator's own key, and searches to copy. Each runs on its own click.
+export function adultToolsHtml(v) {
+  if (!v) return "";
+  const btn = (attr, label, o) => (o.can ? h`<button type="button" class="btn btn-sm" ${raw(attr)} ${o.busy ? raw('aria-disabled="true"') : ""}>${o.busy ? "Asking…" : o.retry ? "Try again" : label}</button>` : "");
+  return h`<div class="adult-tools" data-adult-tools tabindex="-1"><p class="tier-blurb"><b>Linked accounts.</b> ${v.notice}</p>
+    <div class="adult-tool"><span>${v.hubs.text}</span>${raw(btn('data-adult-hubs="1"', "Read link hubs", v.hubs))}</div>
+    <div class="adult-tool"><span>${v.search.text}</span>${raw(btn('data-adult-search="1"', "Search off-platform promos", v.search))}</div>
+    ${v.dorks.length ? raw(h`<div class="adult-tool"><span>Searches to paste into a search engine. Each is copied as text, so nothing leaves this page until you paste it.</span>${raw(v.dorks.map((d) => h`<button type="button" class="btn btn-sm" data-adult-copy="${d.query}" data-label="Copy search: ${d.label}">Copy search: ${d.label}</button>`).join(""))}</div>`) : ""}</div>`;
+}
 export function evWhat(it) {
   if (it.sim) return simWhat(it);
   // An adult or dating site row carries the site's initials as its mark. Never an image.
@@ -283,6 +293,7 @@ const archAct = (it) => (it.archive && (!it.archive.view || it.archive.view.retr
 // for an answer that is unknown sits in the answer itself.
 const lookBtn = (it, attr, label, busy) => h`<button type="button" class="btn btn-sm ev-act" ${raw(attr)}="${it.key}" ${busy ? raw('aria-disabled="true"') : ""}>${busy ? "Asking…" : label}<span class="sr-only">: ${it.what}</span></button>`;
 const lookAct = (it) => (it.canCommitEmails && !it.commitEmails ? lookBtn(it, "data-commit-emails", "Commit emails", it.commitBusy) : "") + (it.canPostActivity && !it.postActivity ? lookBtn(it, "data-post-activity", "Post activity", it.postBusy) : "")
+  + (it.adult?.lead?.archive && it.adultArchive ? lookBtn(it, "data-adult-archive", it.adultArchive.retry ? "Try the archive again" : "Archived copy", it.adultArchive.busy) : "")
   + (it.canBlueskyHistory && !it.blueskyHistory ? lookBtn(it, "data-bluesky-history", it.canBlueskyHistory.lead ? "Bluesky handle?" : "Handle history", it.blueskyBusy) : "");
 // A lead can be parked ("not now"): it stays listed, marked, and is not suggested again.
 const stepAct = (it) => (it.tier === "lead" && it.action ? (it.step ? h`<span class="tag">${it.step}</span>` : "") + (it.step === "followed" ? "" : h`<button type="button" class="btn btn-sm btn-ghost ev-act" data-step-${it.step === "parked" ? "back" : "park"}="${it.key}" data-step-title="${it.action.label === "Open in Recon" ? `Open ${it.action.value} in Recon` : `Investigate ${it.action.value}`}">${it.step === "parked" ? "Bring back" : "Not now"}<span class="sr-only">: ${it.action.value}</span></button>`) : "");
@@ -372,6 +383,7 @@ export function renderTiers(el, items, tiers, done, emptyHtml, opts = {}) {
         <div class="tier-body" id="${bodyId}">
           <div class="tier-blurb">${t.blurb}</div>
           ${t.note ? raw(h`<div class="tier-blurb">${t.note}</div>`) : ""}
+          ${t.tools ? raw(t.tools) : ""}
           ${t.action ? raw(h`<button type="button" class="btn btn-sm tier-act" ${raw(t.action.attr)} ${t.action.busy ? raw('aria-disabled="true"') : ""}>${t.action.label}</button>`) : ""}
           ${raw(rows.slice(0, limit).map((it, i) => h`
             <div class="ev ${raw(rowClass(it))} ${done.has(it.key) ? "done" : ""} ${it.gone ? "gone" : ""} ${i >= preview ? "ev-extra" : ""}" data-row="${it.key}" ${it.sim?.busy ? raw('aria-busy="true"') : ""}>

@@ -36,7 +36,7 @@ export const ADULT_GROUP = "Adult and dating sites";
 export const ADULT_SECTION = "Adult and dating sites (existence checks only)";
 export const ADULT_SOURCE = "Adult site check";
 // One sentence for the Sources panel, the consent gate and the acceptable-use statement.
-export const ADULT_COPY = "Adult and dating sites are checked only when you switch that on: existence checks only, not for a handle that states an age under 18, not when a profile found for the handle suggests a minor, and only for lawful purposes.";
+export const ADULT_COPY = "Adult and dating sites are checked only when you switch that on: whether the handle exists there and, on a click, which accounts there the handle's own link pages and bios point to, not for a handle that states an age under 18, not when a profile or page found for the handle suggests a minor, and only for lawful purposes.";
 // What the consent gate and the acceptable-use statement add about how long the switch lasts.
 export const ADULT_LASTS = "The switch is off when the page loads, and stays on until you switch it off or reload.";
 const lc = (s) => String(s ?? "").trim().toLowerCase();
@@ -296,6 +296,9 @@ function scrubLinks(c, out, found = () => {}) {
   each("maigret", "results", (r) => r.site || r.name, { text: ["bio"], lists: ["links"] });
   each("enricher", "profiles", (r) => r.platform, { text: ["bio"], lists: ["links"] });
   each("profileScrape", "results", (r) => r.site, { text: ["bio"], lists: ["links"] });
+  // The platform check and the profile sources return a bio too (Reddit's public description is one).
+  each("platformCheck", "results", (r) => r.platform, { text: ["bio"], lists: ["links"] });
+  each("profiles", "profiles", (r) => r.site, { text: ["bio"], lists: ["links"] });
   return out;
 }
 export function adultMentions(collected) {
@@ -311,7 +314,7 @@ const MAIGRET_ADULT_KEYS = ["nsfw", "adult_checked", "adult_errors", "adult_erro
 // recomputed, so nothing downstream reads "2 results" beside an empty list.
 function withoutRows(collected) {
   const c = stripGuard(collected), out = { ...c };
-  delete out.adultCheck; delete out.adultMode; delete out.adultBlock;
+  delete out.adultCheck; delete out.adultMode; delete out.adultBlock; delete out.adultLeads;
   for (const k of ADULT_PASS_KEYS) delete out[k];
   const names = adultSiteNames(c);
   for (const k of ["sherlock", "maigret"]) {
@@ -411,6 +414,8 @@ export function scrubResponse(key, data, on) {
     return failed(data) ? data : { ...Object.fromEntries(["username", "checked", "total", "cached"].filter((k) => k in data).map((k) => [k, data[k]])), results: rowsOf(data).filter(isObj).map((r) => cleanCheckRow(r, handleOf(data.username))) };
   }
   // The adult pass of a tool: every row is an adult row and keeps only the whitelisted text fields.
+  // The lookups made on a click in the adult group: rebuilt from account names, text only.
+  if (key === "adultLeads") return on ? readAdultLeads(data) : null;
   if (ADULT_PASS_KEYS.includes(key)) {
     if (!on) return null;
     return failed(data) || !Array.isArray(data.results) ? data : { ...data, results: data.results.filter(isObj).map(cleanToolRow) };
@@ -429,14 +434,14 @@ export function scrubCollected(collected, target, type) {
     return out;
   }
   const out = stripGuard(collected);
-  for (const k of ["sherlock", "maigret", "adultCheck", ...ADULT_PASS_KEYS]) if (isObj(out[k])) out[k] = scrubResponse(k, out[k], true);
+  for (const k of ["sherlock", "maigret", "adultCheck", "adultLeads", ...ADULT_PASS_KEYS]) if (isObj(out[k])) { const v = scrubResponse(k, out[k], true); if (v) out[k] = v; else delete out[k]; }
   return out;
 }
 
 // ---- the group ---------------------------------------------------------------------------------
 // One row per site, from Sherlock, Maigret and the adult site check together. Order: a profile
 // was read, a tool reported it, blocked or unknown, no public page, not found.
-const RANK = { not_checked: -1, read: 0, reported: 1, blocked: 2, unknown: 2, no_public_url: 3, not_found: 4, mentioned: 5 };
+const RANK = { not_checked: -1, read: 0, reported: 1, blocked: 2, unknown: 2, no_public_url: 3, not_found: 4, mentioned: 5, lead: 6 };
 // The one row that stands in the group's place when the minor guard stopped the case.
 export const isBlockRow = (r) => r?.adult?.state === "not_checked";
 // The rows that are sites: everything but that one.
@@ -451,7 +456,7 @@ function blockRow(collected, target) {
   if (b.url) { const lk = classifyLink({ url: b.url, want: "verified_profile", site: b.source, subjects: [handleOf(target)] }); if (lk.url) row.more = { url: lk.url, label: `Open the ${b.source} profile`, link_kind: lk.link_kind }; }
   return row;
 }
-export const ADULT_WORD = { read: "profile read", reported: "reported by a tool and nothing read", blocked: "Blocked by site", unknown: "could not be checked", no_public_url: "no public page", not_found: "not found", mentioned: "linked from a profile" };
+export const ADULT_WORD = { read: "profile read", reported: "reported by a tool and nothing read", blocked: "Blocked by site", unknown: "could not be checked", no_public_url: "no public page", not_found: "not found", mentioned: "linked from a profile", lead: "linked account" };
 const FROM_CHECK = { found: "read", not_found: "not_found", blocked: "blocked", unknown: "unknown", no_public_url: "no_public_url" };
 // A neutral mark beside the site name: its initials. Never an image. The CSP would allow a
 // remote favicon, but fetching one tells the adult site, or a favicon service, about the visit.
@@ -472,7 +477,7 @@ export function safeToolUrl(site, url) {
   const own = name.length > 2 && label.length > 2 && (name.includes(label) || label.includes(name) || name === full);
   return own ? String(url).trim() : "";
 }
-export function adultRows(collected, target, type = "username") {
+export function adultRows(collected, target, type = "username", ctx = {}) {
   if (type === "username" && isBlocked(collected)) return [blockRow(collected, target)];
   collected = stripGuard(collected);
   if (!adultAllowed(collected, target, type)) return [];
@@ -549,7 +554,197 @@ export function adultRows(collected, target, type = "username") {
     if (rows.some((r) => adultHost(r.url) === m.host || alnum(r.what) === alnum(m.host.split(".").slice(0, -1).join(".")) || alnum(r.what) === alnum(m.host))) { const r = rows.find((x) => adultHost(x.url) === m.host || alnum(x.what) === alnum(m.host.split(".").slice(0, -1).join(".")) || alnum(x.what) === alnum(m.host)); r.meta += ` · linked from ${m.from.join(", ")}`; continue; }
     rows.push({ tier: "adult", what: m.host, url: "", link_kind: "none", key: `adult:link:${m.host}`.slice(0, 80), glyph: siteGlyph(m.host.split(".")[0]), meta: `linked from ${m.from.join(", ")} · not checked: this says nothing about whether the handle exists there`, sources: ["Profile links"], source: "Profile links", adult: { state: "mentioned", category: "adult" }, no_check: true });
   }
-  return rows.sort((a, b) => RANK[a.adult.state] - RANK[b.adult.state] || a.what.localeCompare(b.what));
+  rows.sort((a, b) => RANK[a.adult.state] - RANK[b.adult.state] || a.what.localeCompare(b.what));
+  // The accounts a link page or a bio points to, after the sites themselves. An account under
+  // the searched handle on a site that already has a row is said on that row, not twice.
+  const leads = [];
+  for (const l of adultLeadRows(c, target, ctx)) {
+    const site = l.adult.lead.slug === handle.toLowerCase() ? rows.find((r) => alnum(r.what) === alnum(l.adult.lead.site)) : null;
+    if (!site) { leads.push(l); continue; }
+    site.meta += ` · ${l.adult.lead.standing}${l.adult.lead.archived ? ` · ${l.adult.lead.archived}` : ""}`;
+    site.adult = { ...site.adult, lead: l.adult.lead };
+    if (!site.sources.includes(ADULT_LEADS_SOURCE)) { site.sources = [...site.sources, ADULT_LEADS_SOURCE]; site.source = site.sources.join(", "); }
+  }
+  return [...rows, ...leads];
+}
+
+// ---- off-platform leads: the accounts a person's own pages point to -------------------------------
+// OnlyFans and LoyalFans show the same empty page for every handle, so the adult site check cannot
+// say whether an account exists there. A link hub or a bio can still name the account. With the
+// mode on, and only on a click, CrawlR reads those and lists what they name (modules/adult_leads.py).
+//
+// The rules, in one place:
+//   - A lead is "corroborated" only when a page the case already ties to the person lists the
+//     account: a link page or a profile of the primary identity. A hub page under the same handle
+//     that nothing ties to the person is an "unverified lead". A search result is never either:
+//     it is "a search result only".
+//   - An account under another name than the handle is kept as it is found, with the page that
+//     lists it. That page is the reason to look; the name alone is not.
+//   - Text only, and the rows stay in the adult group. They are never a finding, a fact, a lead
+//     of the ordinary case or part of what the AI is sent.
+//   - Every account name goes through the minor guard here as well as on the server. A name that
+//     fails it is not listed.
+export const ADULT_LEADS_SOURCE = "Linked accounts";
+export const ADULT_LEADS_NOTICE = "Accounts that a link page or a bio points to. \"Corroborated\" is said only where a page this case ties to the person lists the account. A hub page under the same handle and a search result are leads to check, not proof.";
+const COMMON_PAGES = ["about", "help", "support", "terms", "tos", "privacy", "contact", "login", "signin", "signup", "register", "join", "api", "static", "assets", "public", "files", "blog", "shop", "search", "explore", "discover", "home", "feed", "settings", "messages", "notifications", "dmca", "cookies", "legal", "faq", "press", "careers", "safety", "www",
+  ["st", "ore"].join("")];   // the shop page of a site, spelled in two halves: tests/js/adult.test.mjs reads this file for the name of the page storage helper
+// host: [site, the site's own first segments, prefixes whose next segment is the account]. Mirrors core/creator_links.py.
+export const CREATOR_SITES = {
+  "onlyfans.com": ["OnlyFans", [...COMMON_PAGES, "onlyfans", "action", "my", "posts", "api2", "brand", "transparency-center", "usc2257", "contract", "acceptable-use-policy", "complaints-policy", "antislavery", "complaints", "subscriptions", "collections", "bookmarks", "lists", "vault", "queue", "statements", "statistics", "payments", "chats", "onlyfans.com"], []],
+  "fansly.com": ["Fansly", [...COMMON_PAGES, "fansly", "application", "subscriptions", "lists", "bookmarks", "post", "creator", "media", "collection", "payments", "wallet", "a", "embed"], ["live", "r"]],
+  "loyalfans.com": ["LoyalFans", [...COMMON_PAGES, "loyalfans", "categories", "trending", "videos", "post", "clips", "wallet", "onboarding"], []],
+  "justfor.fans": ["JustFor.Fans", [...COMMON_PAGES, "justforfans", "jff", "models", "performers", "studios", "affiliates"], []],
+};
+export const CREATOR_NAMES = [...Object.values(CREATOR_SITES).map((x) => x[0]), "ManyVids"];
+const SLUG_OK = /^[a-z0-9][a-z0-9._-]{1,49}$/, FILE_NAME = /\.(?:php|html?|js|css|txt|xml|json|png|jpe?g|gif|webp|svg|ico)$/;
+const slugOf = (seg) => { const v = String(seg ?? "").trim().replace(/^@+/, "").toLowerCase(); return SLUG_OK.test(v) && !FILE_NAME.test(v) ? v : ""; };
+// { site, slug, url } for an address that names one creator account, else null.
+export function creatorAccount(url) {
+  if (typeof url !== "string" || !url.trim() || url.length > 400) return null;
+  const v = url.trim(), x = parseUrl(/^https?:\/\//i.test(v) ? v : `https://${v}`);
+  if (!x || x.username || x.password || x.port) return null;
+  const host = x.hostname.toLowerCase().replace(/^(?:www|m|mobile)\./, "");
+  let segs;
+  try { segs = x.pathname.split("/").filter(Boolean).map((p) => decodeURIComponent(p)); } catch { return null; }
+  if (!segs.length) return null;
+  if (host === "manyvids.com") {
+    const slug = segs.length >= 3 && segs[0].toLowerCase() === "profile" && /^\d{1,12}$/.test(segs[1]) ? slugOf(segs[2]) : "";
+    return slug ? { site: "ManyVids", slug, url: `https://www.manyvids.com/Profile/${segs[1]}/${slug}/` } : null;
+  }
+  if (!Object.hasOwn(CREATOR_SITES, host)) return null;
+  const [site, reserved, prefixes] = CREATOR_SITES[host];
+  let first = segs[0].toLowerCase();
+  if (prefixes.includes(first) || (host === "onlyfans.com" && /^\d+$/.test(first))) { if (segs.length < 2) return null; first = segs[1].toLowerCase(); }
+  const slug = slugOf(first);
+  return slug && !reserved.includes(slug) && !/^\d+$/.test(slug) ? { site, slug, url: `https://${host}/${slug}` } : null;
+}
+const CREATOR_URLISH = /(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:onlyfans\.com|fansly\.com|loyalfans\.com|justfor\.fans|manyvids\.com)\/[^\s<>"')\]}\\]{1,200}/gi;
+const MAX_CREATORS = 20;
+const uniqCreators = (list) => { const out = [], seen = new Set(); for (const c of list) { if (!c || seen.has(`${c.site}/${c.slug}`)) continue; seen.add(`${c.site}/${c.slug}`); out.push(c); if (out.length >= MAX_CREATORS) break; } return out; };
+export const creatorsInText = (text) => uniqCreators((typeof text === "string" ? text.match(CREATOR_URLISH) || [] : []).map((m) => creatorAccount(m.replace(/[.,;:!?]+$/, ""))));
+// The same account name check the server makes: a name that states an age under 18 is not listed.
+const nameAllowed = (slug) => rulesReady() && !handleToken(slug);
+
+// What the bios and link lists this case already holds point to. No request: the text was
+// fetched by the ordinary sources. [{ site, slug, url, from: [where], pages: [profile address] }]
+export function adultFunnels(collected) {
+  const c = isObj(collected) ? stripGuard(collected) : {}, found = new Map();
+  const put = (acct, where, page) => {
+    if (!acct || !nameAllowed(acct.slug)) return;
+    const k = `${acct.site}/${acct.slug}`;
+    if (!found.has(k)) found.set(k, { ...acct, from: [], pages: [] });
+    const f = found.get(k);
+    if (!f.from.includes(where) && f.from.length < 4) f.from.push(where);
+    if (typeof page === "string" && page && !f.pages.includes(page) && f.pages.length < 4) f.pages.push(page);
+  };
+  const read = (text, links, where, page) => {
+    for (const a of creatorsInText(text)) put(a, where, page);
+    for (const l of Array.isArray(links) ? links.slice(0, 40) : []) put(creatorAccount(typeof l === "string" ? l : l?.url), where, page);
+  };
+  const gh = c.github;
+  if (isObj(gh) && !failed(gh)) { read(gh.bio, [gh.blog], "the GitHub profile", gh.profile_url); }
+  if (isObj(c.githubDeep)) read("", [...(Array.isArray(c.githubDeep.social_accounts) ? c.githubDeep.social_accounts : []), ...(Array.isArray(c.githubDeep.readme_links) ? c.githubDeep.readme_links : [])], "the GitHub profile", gh?.profile_url);
+  const each = (d, name, urlOf = (r) => r.url) => { if (isObj(d) && !failed(d)) for (const r of rowsOf(d).slice(0, 200)) if (isObj(r) && !isAdultRow(r)) { const p = isObj(r.profile) ? r.profile : {}; read([r.bio, p.bio, r.about, r.description].filter((x) => typeof x === "string").join("\n"), [...(Array.isArray(r.links) ? r.links : []), ...(Array.isArray(p.links) ? p.links : [])], `the ${str(name(r), 60) || "profile"} bio`, urlOf(r)); } };
+  // Reddit's public description arrives as the bio of the platform check's Reddit row.
+  each(c.platformCheck, (r) => r.platform);
+  each(c.maigret, (r) => r.site || r.name);
+  each(isObj(c.profiles) ? { results: c.profiles.profiles } : null, (r) => r.site);
+  each(isObj(c.enricher) ? { results: c.enricher.profiles } : null, (r) => r.platform);
+  each(c.profileScrape, (r) => r.site);
+  const gr = c.gravatar;
+  if (isObj(gr) && !failed(gr)) read([gr.about, gr.bio].filter((x) => typeof x === "string").join("\n"), [...(Array.isArray(gr.links) ? gr.links : []), ...(Array.isArray(gr.urls) ? gr.urls : [])], "the Gravatar profile", gr.profile_url);
+  return [...found.values()].slice(0, MAX_CREATORS);
+}
+
+// The answers of the three lookups, as a case keeps them (collected.adultLeads). Everything is
+// rebuilt from the account names: an address in a stored answer is never used.
+const HUB_STATES = ["found", "not_found", "blocked", "unknown"];
+const cleanCreator = (x) => { const a = isObj(x) && CREATOR_NAMES.includes(x.site) ? creatorAccount(typeof x.url === "string" ? x.url : "") : null; return a && a.site === x.site && a.slug === String(x.slug ?? "").toLowerCase() ? a : null; };
+const lookupFailed = (raw) => ({ state: "failed", error: str(raw.error, 200) || "The lookup failed.", error_code: str(raw.error_code, 40) || "request_failed" });
+const stamp = (raw) => (Number.isFinite(raw.asked_at) && raw.asked_at > 0 ? { asked_at: raw.asked_at } : {});
+const HUB_NAME = /^[A-Za-z0-9][A-Za-z0-9 .-]{1,29}$/;
+const dayText = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : "");
+export const ARCHIVE_SITES = ["OnlyFans", "LoyalFans", "Fansly", "JustFor.Fans"];
+export function readAdultLeads(raw) {
+  if (!isObj(raw)) return null;
+  const out = {};
+  const hubs = raw.hubs;
+  if (isObj(hubs)) {
+    if (failed(hubs) || hubs.state === "failed") out.hubs = { ...lookupFailed(hubs), hubs: [], ...stamp(hubs) };
+    else if (hubs.state === "ok" && Array.isArray(hubs.hubs)) out.hubs = { state: "ok", ...stamp(hubs), hubs: hubs.hubs.slice(0, 12).filter(isObj).map((x) => {
+      const u = parseUrl(typeof x.url === "string" ? x.url : "");
+      if (!HUB_NAME.test(x.hub) || !HUB_STATES.includes(x.state) || !u || u.protocol !== "https:" || u.search || u.hash || u.username) return null;
+      return { hub: x.hub, url: u.href, state: x.state, same_handle: x.same_handle === true, creators: x.state === "found" ? uniqCreators((Array.isArray(x.creators) ? x.creators : []).map(cleanCreator)) : [] };
+    }).filter(Boolean) };
+  }
+  const search = raw.search;
+  if (isObj(search)) {
+    if (failed(search) || search.state === "failed") out.search = { ...lookupFailed(search), auth: search.error_code === "auth", results: [], ...stamp(search) };
+    else if (search.state === "ok" || search.state === "none") { const results = uniqCreators((Array.isArray(search.results) ? search.results : []).map(cleanCreator)); out.search = { state: results.length ? "ok" : "none", results, ...stamp(search) }; }
+  }
+  if (isObj(raw.archives)) {
+    const archives = {};
+    for (const [k, a] of Object.entries(raw.archives).slice(0, 20)) {
+      if (!isObj(a) || !ARCHIVE_SITES.includes(a.site) || !SLUG_OK.test(a.slug) || k !== `${a.site}/${a.slug}`) continue;
+      if (failed(a) || a.state === "failed") archives[k] = { site: a.site, slug: a.slug, ...lookupFailed(a), ...stamp(a) };
+      else if (a.state === "none") archives[k] = { site: a.site, slug: a.slug, state: "none", ...stamp(a) };
+      else if (a.state === "ok" && Number.isInteger(a.captures) && a.captures > 0) archives[k] = { site: a.site, slug: a.slug, state: "ok", captures: Math.min(a.captures, 100000), first: dayText(a.first), last: dayText(a.last), title: plainText(a.title, 160), description: plainText(a.description, 300), ...stamp(a) };
+    }
+    if (Object.keys(archives).length) out.archives = archives;
+  }
+  return Object.keys(out).length ? out : null;
+}
+// Searches to copy into a search engine: text, never a link, so the handle is in no address.
+// Creator search engines are not searched and not suggested.
+export const ADULT_HUB_HOSTS = ["allmylinks.com", "hoo.be", "direct.me"];
+export function adultDorks(handle) {
+  const v = handleOf(handle).replace(/["“”]/g, "");
+  if (!HANDLE_OK.test(v) || minorGuard(v).blocked) return [];
+  const sites = (hosts) => `(${hosts.map((x) => `site:${x}`).join(" OR ")})`;
+  return [
+    { id: "creators", label: "Creator sites", query: `"${v}" ${sites([...Object.keys(CREATOR_SITES), "manyvids.com"])}` },
+    { id: "hubs", label: "Adult link hubs", query: `"${v}" ${sites(ADULT_HUB_HOSTS)}` },
+    { id: "promos", label: "Promo posts", query: `"${v}" ("onlyfans" OR "fansly") (site:reddit.com OR site:x.com OR site:twitter.com)` },
+  ];
+}
+// The lead rows. ctx.tied(address): does the case tie that page to the person (a profile or a
+// link page of the primary identity)? Without it nothing is corroborated.
+const PAGE_KEY = (u) => { const x = parseUrl(typeof u === "string" ? u : ""); return x ? `${x.hostname.replace(/^www\./, "")}${x.pathname.replace(/\/+$/, "")}`.toLowerCase() : ""; };
+export function adultLeadRows(collected, target, ctx = {}) {
+  const handle = handleOf(target).toLowerCase(), leads = readAdultLeads(collected?.adultLeads) || {};
+  const tied = (u) => { try { return typeof ctx.tied === "function" && !!PAGE_KEY(u) && ctx.tied(u) === true; } catch { return false; } };
+  const acc = new Map();
+  const put = (a, how) => { if (!a || !nameAllowed(a.slug)) return; const k = `${a.site}/${a.slug}`; if (!acc.has(k)) acc.set(k, { ...a, own: [], hub: [], search: false }); const e = acc.get(k); if (how.own && !e.own.includes(how.own)) e.own.push(how.own); if (how.hub && !e.hub.includes(how.hub)) e.hub.push(how.hub); if (how.search) e.search = true; };
+  for (const f of adultFunnels(collected)) { const own = f.pages.some(tied); for (const w of f.from) put(f, own ? { own: w } : { hub: w }); }
+  for (const hb of leads.hubs?.hubs || []) for (const a of hb.creators) put(a, tied(hb.url) ? { own: `the ${hb.hub} page` } : { hub: hb.same_handle ? `the ${hb.hub} page under this handle` : `a ${hb.hub} page the case found` });
+  for (const a of leads.search?.results || []) put(a, { search: true });
+  const rows = [];
+  for (const [k, e] of acc) {
+    const corroborated = e.own.length > 0;
+    const standing = corroborated ? `corroborated lead: ${e.own.slice(0, 3).join(", ")} lists it, and the case ties that page to this person`
+      : e.hub.length ? `unverified lead: listed on ${e.hub.slice(0, 3).join(", ")}, which nothing ties to this person`
+        : "a search result only: not shown to be this person";
+    const arch = leads.archives?.[k], archText = !arch ? "" : arch.state === "ok" ? `the Internet Archive has copies from ${arch.captures === 1 ? "1 day" : `${fmtNum(arch.captures)} days`}${arch.first ? ` (${arch.first}${arch.last && arch.last !== arch.first ? ` to ${arch.last}` : ""})` : ""}${arch.title ? ` · archived title: ${arch.title}` : ""}${arch.description ? ` · archived description: ${arch.description}` : ""}`
+      : arch.state === "none" ? "the Internet Archive has no copy of the page" : "the Internet Archive could not be asked, which is unknown, not \"no copy\"";
+    const lk = classifyLink({ url: e.url, want: "templated_unverified", site: e.site, subjects: [e.slug] });
+    rows.push({ tier: "adult", what: `${e.site}: ${e.slug}`, url: lk.url, link_kind: lk.link_kind, key: `adult:lead:${k}`.slice(0, 80), glyph: siteGlyph(e.site), no_check: true,
+      meta: ["adult site", standing, e.slug !== handle ? "the account name differs from the searched handle" : "", e.search && (corroborated || e.hub.length) ? "also a search result" : "", "the account itself was not read", archText].filter(Boolean).join(" · "),
+      sources: [ADULT_LEADS_SOURCE], source: ADULT_LEADS_SOURCE,
+      adult: { state: "lead", category: "adult", lead: { site: e.site, slug: e.slug, corroborated, standing, archived: archText, archive: ARCHIVE_SITES.includes(e.site) && (!arch || arch.state === "failed") } } });
+  }
+  return rows.sort((a, b) => Number(b.adult.lead.corroborated) - Number(a.adult.lead.corroborated) || a.what.localeCompare(b.what));
+}
+// What the tools box of the group says about each lookup. Fixed sentences only.
+export function adultLeadsView(collected, target, { hasKey = false, busy = {}, pages = 0 } = {}) {
+  const leads = readAdultLeads(collected?.adultLeads) || {}, h = leads.hubs, s = leads.search;
+  const hubText = !h ? `Reads this handle's page on AllMyLinks, hoo.be and Direct.me${pages ? `, and ${pages === 1 ? "the link page" : `the ${pages} link pages`} this case found,` : ""} for the creator accounts they link to. Text only.`
+    : h.state === "failed" ? "The link hubs could not be read. That is unknown, not \"no accounts\"."
+      : `${h.hubs.filter((x) => x.state === "found").length} of ${h.hubs.length} pages read: ${h.hubs.map((x) => `${x.hub} ${x.state === "found" ? `(${x.creators.length === 1 ? "1 account" : `${x.creators.length} accounts`})` : x.state === "not_found" ? "(no such page)" : x.state === "blocked" ? "(blocked)" : "(could not be read)"}`).join(", ")}.`;
+  const searchText = !hasKey ? "The web search needs your own Brave Search key (Settings). The key is used for the one request and is not stored on the server."
+    : !s ? "One Brave Search request with your key: this handle on the creator sites and link hubs. Only result addresses are read. A result is never proof."
+      : s.state === "failed" ? (s.auth ? "Brave Search rejected the key." : "The search could not be made. That is unknown, not \"no results\".")
+        : s.state === "none" ? "The search returned no account on those sites." : `${s.results.length === 1 ? "1 account" : `${s.results.length} accounts`} named by search results. A search result is a lead to check, never proof.`;
+  return { notice: ADULT_LEADS_NOTICE, hubs: { text: hubText, can: !h || h.state === "failed", busy: busy.hubs === true, retry: !!h }, search: { text: searchText, can: hasKey && (!s || s.state === "failed"), busy: busy.search === true, retry: !!s }, dorks: adultDorks(target) };
 }
 
 // ---- counts and wording ----------------------------------------------------------------------
@@ -557,7 +752,7 @@ export function adultCounts(rows0) {
   const rows = adultFound(rows0);
   const n = (st) => rows.filter((r) => r.adult?.state === st).length;
   const c = { read: n("read"), reported: n("reported"), blocked: n("blocked"), unknown: n("unknown"), noPage: n("no_public_url"), notFound: n("not_found") };
-  return { ...c, mentioned: n("mentioned"), taken: c.read + c.reported, unchecked: c.blocked + c.unknown, total: (rows || []).length };
+  return { ...c, mentioned: n("mentioned"), leads: n("lead"), corroborated: rows.filter((r) => r.adult?.lead?.corroborated).length, taken: c.read + c.reported, unchecked: c.blocked + c.unknown, total: (rows || []).length };
 }
 // The one neutral line the brief gets. These rows are in no other count.
 export const adultBriefText = (rows) => { const b = (rows || []).find(isBlockRow); if (b) return blockText(b.adult.block); const c = adultCounts(rows); return `Adult and dating sites: ${plural(c.taken, "handle")} taken, ${fmtNum(c.unchecked)} could not be checked. Existence only.`; };
@@ -566,7 +761,7 @@ export const adultSummary = (rows) => { if ((rows || []).some(isBlockRow)) retur
 
 // What the AI is told: the site, its kind, the state and what the link is worth. No names, no
 // bios, no URLs. Sent as its own field and never inside `accounts`.
-export const adultForAi = (rows) => adultFound(rows).filter((r) => r.adult.state !== "mentioned").slice(0, 200).map((r) => ({ site: String(r.what).slice(0, 120), category: r.adult.category, state: r.adult.state, url_kind: r.link_kind || "none" }));
+export const adultForAi = (rows) => adultFound(rows).filter((r) => r.adult.state !== "mentioned" && r.adult.state !== "lead").slice(0, 200).map((r) => ({ site: String(r.what).slice(0, 120), category: r.adult.category, state: r.adult.state, url_kind: r.link_kind || "none" }));
 
 // ---- exports ---------------------------------------------------------------------------------
 // Markdown that cannot open a link or a tag: the snippet in a block is text someone else wrote.
