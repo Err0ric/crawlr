@@ -660,5 +660,31 @@ const AD = (x = {}) => ({
   ok(leads.map((l) => `${l.kind}:${l.value}`).join() === "url:https://github.com/samexample2,url:https://samexample.dev/about,handle:samexample2" && leads.every((l) => /listed on the Beacons page beacons\.ai\/samdraws$/.test(l.from)) && D.linkPageLeads({ pages: [raw.pages[1]] }).length === 0, "a read page's links and the handles of its accounts are leads, once each, never an adult site, and a page that was not read gives none");
 }
 
+// ---- an archived copy of a link page that would not answer ---------------------------------
+{
+  const old = { source: "linktree", site: "Linktree", handle: "samdraws", url: "https://linktr.ee/samdraws", display_name: "Sam Draws", avatar_hash: "0f1e2d3c4b5a6978", thumb: "data:image/png;base64,AAAA",
+    accounts: [{ site: "GitHub", handle: "samexample2", url: "https://github.com/samexample2", proof: "listed" }], links: ["https://github.com/samexample2", "https://samexample.dev/about"] };
+  const copy = { timestamp: "2026-06-07T08:09:10Z", url: "https://evil.example/copy", profile: old };
+  const raw = { pages: [
+    { url: "https://linktr.ee/samdraws", source: "linktree", state: "blocked", archive: copy },
+    { url: "https://lnk.bio/samdraws", source: "lnkbio", state: "blocked", archive: { ...copy, profile: { ...old, source: "lnkbio" } } },
+    { url: "https://beacons.ai/samdraws", source: "beacons", state: "not_found", archive: { ...copy, profile: { ...old, source: "beacons", url: "https://beacons.ai/samdraws" } } },
+    { url: "https://bio.link/samdraws", source: "biolink", state: "failed", error: "x", error_code: "timeout", archive: { timestamp: "last week", profile: { ...old, source: "biolink", url: "https://bio.link/samdraws" } } },
+  ] };
+  const r = D.readLinkPages(raw);
+  ok(r.pages[0].state === "blocked" && !("profile" in r.pages[0]) && r.pages[0].archive.url === "https://web.archive.org/web/20260607080910/https://linktr.ee/samdraws", "the live answer stays blocked, and the copy's address is built here from its time");
+  ok(!r.pages[0].archive.profile.thumb && !r.pages[0].archive.profile.avatarHash && !r.pages[0].archive.profile.image, "no picture comes out of an archived copy");
+  ok(!r.pages[1].archive && !r.pages[2].archive && !r.pages[3].archive, "a copy of another page, a copy of a page the service says is gone, and a copy with no real time are dropped");
+  ok(JSON.stringify(D.readLinkPages(JSON.parse(JSON.stringify(r)))) === JSON.stringify(r), "a saved case reads back the same");
+  const leads = D.linkPageLeads(raw);
+  ok(leads.map((l) => `${l.kind}:${l.value}`).join() === "url:https://github.com/samexample2,url:https://samexample.dev/about,handle:samexample2" && leads.every((l) => /an archived copy of the Linktree page linktr\.ee\/samdraws, captured 2026-06-07; the page may have changed since$/.test(l.from)), "what the copy lists is a lead that says it is from a copy, and of which day");
+  const v = D.linkPagesView(raw);
+  ok(v[0].state === "blocked" && v[0].word === "blocked by site" && v[0].archive.word === "2 links listed in the Internet Archive's copy of 2026-06-07" && !v[1].archive, "the card shows the refusal and, beside it, the copy");
+  ok(/1 archived copy read \(Linktree, 2026-06-07\)/.test(D.linkPagesText(raw)) && /4 did not answer|3 did not answer/.test(D.linkPagesText(raw)), "the status line counts the copy and still counts the page as not answering");
+  const sources = { linktree: { site: "Linktree", state: "blocked" }, carrd: { site: "Carrd", state: "not_found" }, beacons: { site: "Beacons", state: "not_found" }, lnkbio: { site: "lnk.bio", state: "failed", error: "x", error_code: "timeout", error_detail: "" } };
+  const un = D.linkPagesUnread({ profiles: [], sources }, "@SamExample");
+  ok(un.map((x) => x.key).join() === "linktree:samexample,lnkbio:samexample" && un[0].url === "https://linktr.ee/samexample" && D.linkPagesUnread(null, "x").length === 0 && D.linkPagesUnread({ profiles: [], sources }, "").length === 0, "the case's own pages that would not answer, and no others");
+}
+
 if (bad) { console.log(`${bad} of ${n} record source checks failed`); process.exit(1); }
 console.log(`${n}/${n} record source checks passed`);

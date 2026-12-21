@@ -22,7 +22,7 @@ import { buildCaseFile } from "./casefile.js";
 import { readSimilar, readProbe, similarBase, probeStatus, readSweep, sweepFromAnswer, sweepList, similarTier, sweepStatus } from "./similar.js";
 import { readPick } from "./identity.js";
 import { readCasework, readSteps, setStep, extendTrail, trailView, selfAuditOn, setSelfAudit, CASEWORK_KEYS } from "./casework.js";
-import { linkPageCandidates, linkPagesText, LINK_PAGES_SOURCE, readEmailAccounts, readDeep, readArchive, readArchives, archivable, archiveView, readCommitEmail, readCommitEmails, commitEmailsView, readPostActivity, readPostActivities, postActivityView, readArchiveDiff, readArchiveDiffs, archiveDiffView, COMMIT_EMAILS_SOURCE, POST_ACTIVITY_SOURCE, ARCHIVE_SOURCE, profileSourcesText, emailAccountsText, activityView, DEEP_READERS, PROFILE_SOURCE, PROFILE_SOURCE_DESC, EMAIL_ACCOUNTS_SOURCE, EMAIL_ACCOUNTS_DESC, ACTIVITY_SOURCE } from "./deep.js";
+import { linkPageCandidates, linkPagesUnread, LINK_PAGES_MAX, linkPagesText, LINK_PAGES_SOURCE, readEmailAccounts, readDeep, readArchive, readArchives, archivable, archiveView, readCommitEmail, readCommitEmails, commitEmailsView, readPostActivity, readPostActivities, postActivityView, readArchiveDiff, readArchiveDiffs, archiveDiffView, COMMIT_EMAILS_SOURCE, POST_ACTIVITY_SOURCE, ARCHIVE_SOURCE, profileSourcesText, emailAccountsText, activityView, DEEP_READERS, PROFILE_SOURCE, PROFILE_SOURCE_DESC, EMAIL_ACCOUNTS_SOURCE, EMAIL_ACCOUNTS_DESC, ACTIVITY_SOURCE } from "./deep.js";
 import { personTimeline } from "./timeline.js";
 import { activityViewHtml } from "./renderers.js";
 import { selfAudit, selfAuditText, SELF_AUDIT_TITLE, SELF_AUDIT_NOTE } from "./selfaudit.js";
@@ -1374,7 +1374,10 @@ export async function run(targetRaw, typeOverride, opts = {}) {
       // The link-in-bio pages those profiles name in a bio, under whatever handle the holder gave
       // them. Part of the run: a bio that says "linktr.ee/name" is pointing at that page. What a
       // page links to stays a lead for a click.
-      const pages = state.cancelled || !on("profiles") ? [] : linkPageCandidates(bioTexts(withoutAdult(c)), handle);
+      // The case's own pages that would not answer go along, so the archive's copy can stand in.
+      // Only Linktree: it is the one service that refuses this server as a rule.
+      const named = state.cancelled || !on("profiles") ? [] : linkPageCandidates(bioTexts(withoutAdult(c)), handle);
+      const pages = state.cancelled || !on("profiles") ? [] : [...named, ...linkPagesUnread(c.profiles, handle).filter((p) => p.key.startsWith("linktree:") && !named.some((x) => x.key === p.key))].slice(0, LINK_PAGES_MAX);
       if (pages.length) await runSource(LINK_PAGES_SOURCE, "/api/recon/link-pages", { username: handle, urls: pages.map((p) => p.url) }, {}, "linkPages");
     }
     // Compare profile pictures once every profile is in. A passive read of public CDN images;

@@ -1194,6 +1194,19 @@ export function linkPageCandidates(texts, handle = "") {
   }
   return [...out.values()].slice(0, LINK_PAGES_MAX);
 }
+// The case's own link-in-bio pages that the profile sources asked for and could not read. They
+// are asked once more by address so the archive's copy can stand in: [{ url, key, from }].
+export function linkPagesUnread(profiles, handle = "") {
+  const r = readProfileSources(profiles), own = String(handle ?? "").replace(/^@/, "").toLowerCase(), out = [];
+  if (!r || failed(r) || !own) return out;
+  for (const id of LINK_IN_BIO) {
+    if (!["blocked", "rate_limited", "failed", "unknown"].includes(r.sources[id]?.state)) continue;
+    const [site, host, kind] = PROFILE_SITES[id];
+    const pg = linkPageOf(kind === "sub" ? `https://${own}.${host}/` : `https://${host}/${own}`);
+    if (pg && pg.id === id) out.push({ url: pg.url, key: pg.key, from: site });
+  }
+  return out;
+}
 // The answer: { pages: [{ url, source, site, handle, state, profile?, note?, retry_after?, error fields }] }.
 // A page is kept only on one of the five services, at the address that service gives the handle.
 export const readLinkPages = memo((raw) => {
@@ -1207,7 +1220,12 @@ export const readLinkPages = memo((raw) => {
     const profile = p.state === "found" ? readProfile(isObj(p.profile) ? { ...p.profile, state: "found" } : null) : null;
     const state = p.state === "found" && (!profile || linkPageOf(profile.url)?.key !== pg.key) ? "unknown" : p.state;
     seen.add(pg.key);
-    pages.push({ url: pg.url, source: pg.id, site: PROFILE_SITES[pg.id][0], handle: pg.handle, state, ...(state === "found" ? { profile } : {}), ...(line(p.note, 200) ? { note: line(p.note, 200) } : {}),
+    // The archive's newest copy of a page that was not read. Kept only when it is a capture of
+    // this page: the address is rebuilt here from the time, never taken from the answer.
+    const a = state !== "found" && state !== "not_found" && isObj(p.archive) && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(p.archive.timestamp) ? p.archive : null;
+    const old = a ? readProfile(isObj(a.profile) ? { ...a.profile, state: "found" } : null) : null;
+    const archive = old && linkPageOf(old.url)?.key === pg.key ? { timestamp: a.timestamp, url: `https://web.archive.org/web/${a.timestamp.replace(/\D/g, "")}/${pg.url}`, profile: { ...old, image: "", thumb: "", avatarHash: "" } } : null;
+    pages.push({ url: pg.url, source: pg.id, site: PROFILE_SITES[pg.id][0], handle: pg.handle, state, ...(state === "found" ? { profile } : {}), ...(archive ? { archive } : {}), ...(line(p.note, 200) ? { note: line(p.note, 200) } : {}),
       ...(state === "failed" || state === "rate_limited" ? { error: line(p.error, 200), error_code: line(p.error_code, 40), error_detail: line(p.error_detail, 200) } : {}), ...(state === "rate_limited" && int(p.retry_after) ? { retry_after: Math.min(int(p.retry_after), 86400) } : {}) });
   }
   return { pages };
@@ -1217,16 +1235,21 @@ export function linkPagesText(d) {
   const r = readLinkPages(d);
   if (!r || failed(r)) return "";
   const asked = r.pages.filter((p) => p.state !== "not_asked"), read = asked.filter((p) => p.state === "found"), gone = asked.filter((p) => p.state === "not_found"), down = asked.filter((p) => p.state !== "found" && p.state !== "not_found");
-  return [read.length ? `${plural(read.length, "page")} read (${read.map((p) => p.site).join(", ")})` : "", gone.length ? `${gone.length} not found` : "", down.length ? `${down.length} did not answer (${down.map((p) => `${p.site} ${PROFILE_STATE_WORD[p.state]}`).join(", ")})` : ""].filter(Boolean).join(", ");
+  const copies = down.filter((p) => p.archive);
+  return [read.length ? `${plural(read.length, "page")} read (${read.map((p) => p.site).join(", ")})` : "", copies.length ? `${plural(copies.length, "archived copy", "archived copies")} read (${copies.map((p) => `${p.site}, ${dayOf(p.archive.timestamp)}`).join("; ")})` : "", gone.length ? `${gone.length} not found` : "", down.length ? `${down.length} did not answer (${down.map((p) => `${p.site} ${PROFILE_STATE_WORD[p.state]}`).join(", ")})` : ""].filter(Boolean).join(", ");
 }
 // What the read pages lead to: [{ kind: "url" | "handle", value, from, page }]. An account a page
 // lists is a link to that account. It says the page lists it, not that the same person holds it.
 export function linkPageLeads(d) {
   const r = readLinkPages(d), out = [];
   if (!r || failed(r)) return out;
-  for (const p of r.pages) {
-    if (p.state !== "found") continue;
-    const from = `listed on the ${p.site} page ${p.url.replace(/^https:\/\//, "").replace(/\/$/, "")}`;
+  for (const page of r.pages) {
+    // A page that was not read may have an archived copy: what that lists is what the page
+    // listed on the day of the capture, and the lead says so.
+    const p = page.state === "found" ? page : page.archive ? { ...page, profile: page.archive.profile } : null;
+    if (!p) continue;
+    const where = `${p.site} page ${p.url.replace(/^https:\/\//, "").replace(/\/$/, "")}`;
+    const from = page.state === "found" ? `listed on the ${where}` : `listed on an archived copy of the ${where}, captured ${dayOf(page.archive.timestamp)}; the page may have changed since`;
     const seen = new Set();
     for (const u of [...p.profile.accounts.map((a) => a.url), ...p.profile.links]) if (!adultHost(u) && !seen.has(u.toLowerCase())) { seen.add(u.toLowerCase()); out.push({ kind: "url", value: u, from, page: p.url }); }
     // The handle an account goes by there is a handle to look up, on a click.
@@ -1238,7 +1261,9 @@ export function linkPageLeads(d) {
 export function linkPagesView(d) {
   const r = readLinkPages(d);
   if (!r || failed(r)) return [];
-  return r.pages.map((p) => ({ site: p.site, url: p.url, state: p.state, word: p.state === "found" ? `${plural(new Set([...p.profile.accounts.map((a) => a.url), ...p.profile.links]).size, "link")} listed` : PROFILE_STATE_WORD[p.state], name: p.state === "found" ? p.profile.name : "" }));
+  const n = (pr) => plural(new Set([...pr.accounts.map((a) => a.url), ...pr.links]).size, "link");
+  return r.pages.map((p) => ({ site: p.site, url: p.url, state: p.state, word: p.state === "found" ? `${n(p.profile)} listed` : PROFILE_STATE_WORD[p.state], name: p.state === "found" ? p.profile.name : "",
+    ...(p.archive ? { archive: { url: p.archive.url, day: dayOf(p.archive.timestamp), word: `${n(p.archive.profile)} listed in the Internet Archive's copy of ${dayOf(p.archive.timestamp)}` } } : {}) }));
 }
 
 // ---- case files and history ---------------------------------------------------------------------------

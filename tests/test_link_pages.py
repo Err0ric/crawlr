@@ -7,15 +7,60 @@ import pytest
 from fastapi.testclient import TestClient
 
 import modules.profiles as pf
+from core import pinned
+from modules import archive_diff as ad
 from modules import link_pages as lp
-from tests.test_profiles import fx, page, world
+from modules import profile_archive as pa
+from tests.test_profiles import REAL_ASYNC_CLIENT, fx, page, world
+
+REAL_ARCHIVED_COPY = lp.archived_copy
 
 
 @pytest.fixture(autouse=True)
-def _clean():
+def _clean(monkeypatch):
     pf.clear_cache_for_tests()
+    pa.clear_cache_for_tests()
+
+    async def no_copy(src, handle):   # by default the archive is not asked: archive() turns it on
+        return None
+    monkeypatch.setattr(lp, "archived_copy", no_copy)
     yield
     pf.clear_cache_for_tests()
+    pa.clear_cache_for_tests()
+
+
+def archive(monkeypatch, index: dict | None = None, captures: dict | None = None, calls: list | None = None):
+    """index: {page address: [14 digit times] | status}; captures: {time: (status, body)}.
+    Call it after world(): the archive's own clients keep their transports, every other
+    client stays world()'s."""
+    monkeypatch.setattr(lp, "archived_copy", REAL_ARCHIVED_COPY)
+    other = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **k: REAL_ASYNC_CLIENT(*a, **k) if k.get("transport") is not None else other(*a, **k))
+    async def public(host, port=443):
+        assert host == "web.archive.org"
+        return ["203.0.113.20"]
+
+    def cdx(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "web.archive.org" and request.url.path == "/cdx/search/cdx"
+        asked = request.url.params["url"]
+        if calls is not None:
+            calls.append(("list", asked))
+        got = (index or {}).get(asked, [])
+        if isinstance(got, int):
+            return httpx.Response(got)
+        return httpx.Response(200, json=[["timestamp", "digest"], *[[t, f"D{t}"] for t in got]] if got else [])
+
+    def capture(request: httpx.Request) -> httpx.Response:
+        path = request.url.raw_path.decode()
+        assert request.headers["host"] == "web.archive.org" and path.startswith("/web/") and path[19:23] == "id_/"
+        if calls is not None:
+            calls.append(("copy", path[5:19], path[23:]))
+        status, body = (captures or {}).get(path[5:19], (404, ""))
+        return httpx.Response(status, content=body.encode(), headers={"content-type": "text/html; charset=utf-8"})
+
+    monkeypatch.setattr(pinned, "resolve_public", public)
+    monkeypatch.setattr(pa, "_transport", lambda: httpx.MockTransport(cdx))
+    monkeypatch.setattr(ad, "_transport", lambda: httpx.MockTransport(capture))
 
 
 def test_only_the_five_services_own_pages_are_pages():
@@ -61,3 +106,52 @@ def test_the_endpoint_validates_and_is_rate_limited(monkeypatch):
     assert c.post("/api/recon/link-pages", json={"username": "samexample", "urls": []}).status_code == 422
     assert c.post("/api/recon/link-pages", json={"username": "samexample", "urls": ["https://beacons.ai/a"] * 5}).status_code == 422
     assert c.post("/api/recon/link-pages", json={"username": "bad name!", "urls": ["https://beacons.ai/a"]}).status_code in (400, 422)
+
+
+# ---- the archived copy of a page the service would not let this server read -----------------
+LT = "https://linktr.ee/samexample"
+
+
+def test_a_blocked_page_is_read_from_its_newest_archived_copy(monkeypatch):
+    web, calls = [], []
+    world(monkeypatch, {"linktr.ee/samexample": page(403, "")}, web)
+    archive(monkeypatch, {LT: ["20240102030405", "20260607080910"]}, {"20260607080910": (200, fx("linktree_found.html"))}, calls)
+    row = asyncio.run(lp.run_link_pages([LT]))["pages"][0]
+    # the live answer stands: the page is blocked, and nothing says it was read
+    assert row["state"] == "blocked" and "profile" not in row
+    copy = row["archive"]
+    assert copy["timestamp"] == "2026-06-07T08:09:10Z" and copy["url"] == "https://web.archive.org/web/20260607080910/" + LT
+    assert copy["profile"]["links"] and copy["profile"]["accounts"] and copy["profile"]["url"] == LT
+    assert not copy["profile"].get("_avatar")                    # no picture out of an old copy
+    # one request to the service, one to the capture list, one for the newest capture
+    assert len(web) == 1 and calls == [("list", LT), ("copy", "20260607080910", LT)]
+
+
+def test_no_copy_or_an_unreadable_copy_leaves_the_row_as_it_was(monkeypatch):
+    world(monkeypatch, {"linktr.ee/samexample": page(403, "")})
+    for index, captures in (({}, {}), ({LT: 503}, {}), ({LT: ["20260607080910"]}, {}),
+                            ({LT: ["20260607080910"]}, {"20260607080910": (200, "<html><title>Just a moment...</title></html>")}),
+                            ({LT: ["20260607080910"]}, {"20260607080910": (200, fx("linktree_found.html").replace('"username": "samexample"', '"username": "someoneelse"'))})):
+        pf.clear_cache_for_tests(); pa.clear_cache_for_tests()
+        archive(monkeypatch, index, captures)
+        row = asyncio.run(lp.run_link_pages([LT]))["pages"][0]
+        assert row["state"] == "blocked" and "archive" not in row
+
+
+def test_a_page_that_was_read_or_does_not_exist_is_not_looked_up(monkeypatch):
+    calls = []
+    world(monkeypatch, {"samexample.carrd.co/": page(200, fx("carrd_found.html")), "linktr.ee/samexample": page(404, fx("linktree_not_found.html"))})
+    archive(monkeypatch, {LT: ["20260607080910"]}, {"20260607080910": (200, fx("linktree_found.html"))}, calls)
+    rows = asyncio.run(lp.run_link_pages(["https://samexample.carrd.co/", LT]))["pages"]
+    assert [r["state"] for r in rows] == ["found", "not_found"] and calls == [] and not any("archive" in r for r in rows)
+
+
+def test_a_failing_archive_never_fails_the_answer(monkeypatch):
+    world(monkeypatch, {"linktr.ee/samexample": page(403, "")})
+
+    async def boom(src, handle):
+        raise RuntimeError("no")
+    monkeypatch.setattr(lp, "archived_copy", boom)
+    assert lp.archived_copy is boom
+    row = asyncio.run(lp.run_link_pages([LT]))["pages"][0]
+    assert row["state"] == "blocked" and "archive" not in row
