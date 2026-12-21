@@ -677,6 +677,8 @@ export function buildEvidence(collected, target, typeArg) {
   // said on the row. Its "blocked" and "could not tell" rows get the hint to look by hand.
   const pcGone = new Set(pcRows.filter((r) => !PC_OWN.has(canonSite(r.platform)) && r.state === "not_found").map((r) => canonSite(r.platform)));
   const pcShut = new Set(pcRows.filter((r) => r.state === "blocked" || r.state === "unknown").map((r) => `acct:${canonSite(r.platform)}`));
+  const pcAgain = new Map(pcRows.filter((r) => r.state === "blocked" || r.state === "unknown" || (r.state === "found" && r.now_state)).map((r) => [`acct:${canonSite(r.platform)}`, String(r.platform).slice(0, 60)]));
+  const pcEarlier = new Map(pcRows.filter((r) => r.state === "found" && r.now_state && Number(r.earlier_at) > 0).map((r) => [`acct:${canonSite(r.platform)}`, { day: new Date(Number(r.earlier_at)).toISOString().slice(0, 10), now: r.now_state === "blocked" ? "blocked" : "unknown" }]));
   const cited = [];
   // --- profile sources: the site's own record was read -----------------------------------
   // First, so the record's address and the site's own name are the ones the row keeps.
@@ -823,6 +825,10 @@ export function buildEvidence(collected, target, typeArg) {
     // Reddit refuses servers, so its unread row says how to check by hand, beside the link.
     if (row.key === "acct:reddit" && row.tier === "unverified" && (row.pcOwn === "blocked" || row.pcOwn === "unknown") && !row.hint) row.hint = REDDIT_HINT;
     if (pcShut.has(row.key) && row.tier === "unverified" && !row.readUrl && !row.hint) row.hint = BLOCKED_HINT;
+    // The site turned the platform check away (now, or now with an earlier reading kept): the
+    // row can ask that one site again.
+    if (pcAgain.has(row.key)) row.pcRetry = pcAgain.get(row.key);
+    if (pcEarlier.has(row.key)) { const e = pcEarlier.get(row.key); row.earlier = e; row.meta = [`read on ${e.day}, and the site ${e.now === "blocked" ? "blocked" : "gave no clear answer to"} the check on this run, so this is the earlier reading`, row.meta].filter(Boolean).join(" · "); }
     // The link check's answer for this row, when it has one (see links.js).
     applyCheck(row, checks[row.key], { subjects: [searchedHandle] });
     // What the evidence card shows: the handle, the facts a source read on this profile, and why

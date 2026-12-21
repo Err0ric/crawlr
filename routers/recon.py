@@ -14,7 +14,7 @@ from modules.hibp import run_hibp
 from modules.gravatar import run_gravatar
 from modules.github import run_github
 from modules.enricher import run_enricher
-from modules.platform_check import run_platform_check
+from modules.platform_check import run_platform_check, platform_names
 from modules.hunter import run_hunter
 from modules.profile_scraper import scrape_profiles
 from modules.shodan_lookup import run_shodan
@@ -95,6 +95,8 @@ class EnricherRequest(BaseModel):
 class PlatformCheckRequest(BaseModel):
     username: str = Short
     sherlock_sites: list[str] | None = SiteList
+    # Ask these platforms alone: the "Try again" of a row the site blocked. Names from the check's own list.
+    only: list[str] | None = Field(default=None, max_length=8)
 
 
 @router.get("/ping")
@@ -232,6 +234,12 @@ async def enrich_profiles(req: EnricherRequest, request: Request):
 async def platform_check(req: PlatformCheckRequest, request: Request):
     _mine(request)
     username = validate.username(req.username)
+    if req.only is not None:
+        names = platform_names()
+        only = tuple(n for n in dict.fromkeys(req.only) if n in names)
+        if not only:
+            raise HTTPException(status_code=400, detail="That is not a platform this check asks.")
+        return _noted(username, "platform_check", await run_platform_check(username, None, only=only))
     return _noted(username, "platform_check", await run_platform_check(username, req.sherlock_sites))
 
 

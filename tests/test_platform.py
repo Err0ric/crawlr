@@ -643,3 +643,27 @@ def test_linkedin_is_listed_as_blocked_and_never_requested(monkeypatch):
     assert row["state"] == "blocked" and row["found"] is None and row["asked"] is False
     assert row["url"] == "https://www.linkedin.com/in/torvalds" and row["hint"] == pc.BLOCKED_HINT and "not asked" in row["evidence"]
     assert not any("linkedin" in c for c in calls)
+
+
+def test_one_platform_can_be_asked_again(monkeypatch):
+    """The "Try again" of a blocked row: only names from the check's own list, and only those rows."""
+    from fastapi.testclient import TestClient
+    import main
+    import routers.recon as recon
+    from modules.platform_check import platform_names
+
+    assert {"Instagram", "Reddit"} <= platform_names()
+    seen = []
+
+    async def fake(username, sherlock_sites=None, timeout=0, only=None):
+        seen.append((sherlock_sites, only))
+        return {"username": username, "results": [{"platform": n, "state": "blocked"} for n in only or ()]}
+
+    monkeypatch.setattr(recon, "run_platform_check", fake)
+    client = TestClient(main.app, client=("203.0.113.77", 50000))
+    ok = client.post("/api/recon/platform-check", json={"username": "samexample", "only": ["Instagram", "Instagram", "Nowhere"], "sherlock_sites": ["instagram"]})
+    assert ok.status_code == 200 and seen == [(None, ("Instagram",))]
+    assert [r["platform"] for r in ok.json()["results"]] == ["Instagram"]
+    assert client.post("/api/recon/platform-check", json={"username": "samexample", "only": ["Nowhere"]}).status_code == 400
+    assert client.post("/api/recon/platform-check", json={"username": "samexample", "only": ["x"] * 9}).status_code == 422
+    assert len(seen) == 1
