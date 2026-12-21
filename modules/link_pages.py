@@ -7,7 +7,7 @@ holder's choice and need not be the handle of the case, so the case's own profil
 does not find it. This reads such a page by its address, through the same readers
 (modules/profiles/linkinbio.py), the same cache and the same waits after a 429.
 
-Only the five services' own hosts are read: any other address is answered "not_asked" and
+Only the link-in-bio services' own hosts are read: any other address is answered "not_asked" and
 nothing is requested. One request per page, at most MAX_PAGES pages per call. The links on a
 page are returned and never followed here.
 
@@ -19,8 +19,14 @@ same reader. What it lists is what the page listed on the day of the capture, so
 beside the live answer as `archive` and never changes the live `state`. No picture is taken
 from a copy. A page the service says does not exist is not looked up.
 
+When the archive holds more than one copy, its oldest is read too (one more request) and what
+that copy listed and the newest does not is returned as `archive.earlier`: links a holder has
+taken off the page since. Both copies are read by the same reader, so this compares what the
+two list, not their markup.
+
 Answer: {"pages": [{"url", "source", "site", "handle", "state", "profile"?, "note"?,
-"retry_after"?, error fields?, "archive"?: {"timestamp", "url", "profile"}}]}, in the order
+"retry_after"?, error fields?, "archive"?: {"timestamp", "url", "profile",
+"earlier"?: {"timestamp", "url", "links", "accounts"}}}]}, in the order
 asked, one row per distinct page.
 """
 
@@ -66,29 +72,54 @@ def page_address(src, handle: str) -> str:
     return src.address(handle) if hasattr(src, "address") else f"https://{src.HOST}/{handle}"
 
 
-async def archived_copy(src, handle: str) -> dict | None:
-    """{timestamp, url, profile} from the newest archived copy of a page, or None when there
-    is no copy, it could not be fetched, or it does not read as this handle's page."""
-    address = page_address(src, handle)
-    index = await profile_archive.run_profile_archive(address)
-    if index.get("state") != "ok" or not index.get("snapshots"):
-        return None
-    asked = archive_diff.stamp(index["snapshots"][-1]["timestamp"])
+async def _read_copy(client, src, handle: str, address: str, timestamp: str, expand: bool = False) -> tuple[str, dict] | None:
+    """(capture time, profile) for one archived copy that reads as this handle's page."""
+    asked = archive_diff.stamp(timestamp)
     if not asked:
         return None
-    async with httpx.AsyncClient(timeout=archive_diff.TIMEOUT, transport=archive_diff._transport()) as client:
-        capture = await archive_diff._fetch(client, address, asked)
+    capture = await archive_diff._fetch(client, address, asked)
     if capture["state"] != "ok":
         return None
     result = src.parse(capture["body"].decode("utf-8", "replace"), handle)
     if result.state != "found" or not result.profile:
         return None
+    if expand:
+        result = await linkinbio.expanded(client, result)     # short addresses on the copy: the shortener alone is asked
     profile = dict(result.profile)
-    for key in ("_avatar",):
-        if key in profile:
-            profile[key] = ""            # a picture address in an old copy is not fetched or shown
-    when = capture["timestamp"]
-    return {"timestamp": profile_archive.iso(when), "url": profile_archive.snapshot_url(when, address), "profile": profile}
+    if "_avatar" in profile:
+        profile["_avatar"] = ""          # a picture address in an old copy is not fetched or shown
+    return capture["timestamp"], profile
+
+
+def _gone(older: dict, newer: dict) -> tuple[list[str], list[dict]]:
+    """(links, accounts) the older copy listed and the newer one does not."""
+    kept = {u.lower() for u in [*newer["links"], *(a["url"] for a in newer["accounts"])]}
+    accounts = [a for a in older["accounts"] if a["url"].lower() not in kept]
+    named = {a["url"].lower() for a in accounts}
+    return [u for u in older["links"] if u.lower() not in kept and u.lower() not in named], accounts
+
+
+async def archived_copy(src, handle: str) -> dict | None:
+    """{timestamp, url, profile, earlier?} from the archived copies of a page, or None when
+    there is no copy, it could not be fetched, or it does not read as this handle's page."""
+    address = page_address(src, handle)
+    index = await profile_archive.run_profile_archive(address)
+    if index.get("state") != "ok" or not index.get("snapshots"):
+        return None
+    shots = index["snapshots"]
+    async with httpx.AsyncClient(timeout=archive_diff.TIMEOUT, transport=archive_diff._transport()) as client:
+        newest = await _read_copy(client, src, handle, address, shots[-1]["timestamp"], expand=True)
+        if not newest:
+            return None
+        oldest = await _read_copy(client, src, handle, address, shots[0]["timestamp"]) if len(shots) > 1 else None
+    when, profile = newest
+    out = {"timestamp": profile_archive.iso(when), "url": profile_archive.snapshot_url(when, address), "profile": profile}
+    if oldest and oldest[0] != when:
+        links, accounts = _gone(oldest[1], profile)
+        if links or accounts:
+            out["earlier"] = {"timestamp": profile_archive.iso(oldest[0]), "url": profile_archive.snapshot_url(oldest[0], address),
+                              "links": links, "accounts": accounts}
+    return out
 
 
 async def run_link_pages(urls: list[str]) -> dict:

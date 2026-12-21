@@ -123,8 +123,37 @@ def test_a_blocked_page_is_read_from_its_newest_archived_copy(monkeypatch):
     assert copy["timestamp"] == "2026-06-07T08:09:10Z" and copy["url"] == "https://web.archive.org/web/20260607080910/" + LT
     assert copy["profile"]["links"] and copy["profile"]["accounts"] and copy["profile"]["url"] == LT
     assert not copy["profile"].get("_avatar")                    # no picture out of an old copy
-    # one request to the service, one to the capture list, one for the newest capture
-    assert len(web) == 1 and calls == [("list", LT), ("copy", "20260607080910", LT)]
+    # one request to the service, one to the capture list, one for the newest capture and
+    # one for the oldest, which is not there: nothing is compared
+    assert len(web) == 1 and calls == [("list", LT), ("copy", "20260607080910", LT), ("copy", "20240102030405", LT)]
+    assert "earlier" not in copy
+
+
+def test_what_the_oldest_copy_listed_and_the_newest_does_not_comes_back(monkeypatch):
+    world(monkeypatch, {"linktr.ee/samexample": page(403, "")})
+    new = fx("linktree_found.html")
+    old = new.replace("https://github.com/samexample", "https://gitlab.com/sam_old_example").replace("https://sam.example.org/blog", "https://old.example.org/journal")
+    assert old != new
+    archive(monkeypatch, {LT: ["20240102030405", "20260607080910"]}, {"20260607080910": (200, new), "20240102030405": (200, old)})
+    copy = asyncio.run(lp.run_link_pages([LT]))["pages"][0]["archive"]
+    earlier = copy["earlier"]
+    assert earlier["timestamp"] == "2024-01-02T03:04:05Z" and earlier["url"] == "https://web.archive.org/web/20240102030405/" + LT
+    # the account is listed once, as an account; the plain link as a link; nothing the newest copy still lists
+    assert [a["handle"] for a in earlier["accounts"]] == ["sam_old_example"] and earlier["links"] == ["https://old.example.org/journal"]
+    assert "https://github.com/samexample" in copy["profile"]["links"]
+
+    # two copies that list the same, and an oldest copy that is somebody else's page: nothing to say
+    for body in (new, new.replace('"username": "samexample"', '"username": "someoneelse"')):
+        pf.clear_cache_for_tests(); pa.clear_cache_for_tests()
+        archive(monkeypatch, {LT: ["20240102030405", "20260607080910"]}, {"20260607080910": (200, new), "20240102030405": (200, body)})
+        assert "earlier" not in asyncio.run(lp.run_link_pages([LT]))["pages"][0]["archive"]
+
+
+def test_the_new_services_pages_are_pages_too():
+    ids = lambda u: (lambda hit: (hit[0].ID, hit[1]) if hit else None)(lp.page_of(u))
+    assert ids("https://solo.to/SamDraws") == ("solo", "samdraws") and ids("taplink.cc/samdraws") == ("taplink", "samdraws")
+    assert ids("https://campsite.bio/samdraws") == ("campsite", "samdraws") and ids("https://guns.lol/samdraws") == ("gunslol", "samdraws")
+    assert lp.page_of("https://bento.me/samdraws") is None and lp.page_of("https://taplink.st/samdraws") is None
 
 
 def test_no_copy_or_an_unreadable_copy_leaves_the_row_as_it_was(monkeypatch):

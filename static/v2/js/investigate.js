@@ -1377,7 +1377,7 @@ export async function run(targetRaw, typeOverride, opts = {}) {
       // The case's own pages that would not answer go along, so the archive's copy can stand in.
       // Only Linktree: it is the one service that refuses this server as a rule.
       const named = state.cancelled || !on("profiles") ? [] : linkPageCandidates(bioTexts(withoutAdult(c)), handle);
-      const pages = state.cancelled || !on("profiles") ? [] : [...named, ...linkPagesUnread(c.profiles, handle).filter((p) => p.key.startsWith("linktree:") && !named.some((x) => x.key === p.key))].slice(0, LINK_PAGES_MAX);
+      const pages = state.cancelled || !on("profiles") ? [] : [...named, ...linkPagesUnread(c.profiles, handle).filter((p) => /^(linktree|lnkbio|gunslol):/.test(p.key) && !named.some((x) => x.key === p.key))].slice(0, LINK_PAGES_MAX);
       if (pages.length) await runSource(LINK_PAGES_SOURCE, "/api/recon/link-pages", { username: handle, urls: pages.map((p) => p.url) }, {}, "linkPages");
     }
     // Compare profile pictures once every profile is in. A passive read of public CDN images;
