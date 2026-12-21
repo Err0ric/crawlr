@@ -56,7 +56,7 @@
 
 import { cardSnippet, safeThumb } from "./present.js";
 import { classifyLink, sealLink, sealFact, readChecks, applyCheck, markUnsendable, evidenceUrl, REGISTERED_HINT, BREACH_HINT, BLOCKED_HINT, PC_GONE, REDDIT_HINT, REDDIT_HIDDEN, TAKEN_TEXT, TAKEN_GENERIC, TAKEN_NOTE, mdLink, mdNote, askedAsText } from "./links.js";
-import { evaluateSimilar, addedProfiles, similarItems, similarBrief, similarBase, similarHandles, fromFile, readSweep, SIMILAR_GROUP, SIMILAR_BLURB, SIMILAR_SOURCE } from "./similar.js";
+import { sweepGate, sameRoot, evaluateSimilar, addedProfiles, similarItems, similarBrief, similarBase, similarHandles, fromFile, readSweep, SIMILAR_GROUP, SIMILAR_BLURB, SIMILAR_SOURCE } from "./similar.js";
 import { TYPE_LABEL } from "./core.js";
 import { clusterIdentities, standing, meaningfulName, nameTokens, looksBoilerplate, linkParts, urlsIn, readPick } from "./identity.js";
 import { NAME_TIERS, isNameTier, nameItems, nameCase, nameForAi, nameMarkdownHead } from "./names.js";
@@ -620,8 +620,10 @@ function buildLeads(c, target, type, profiles, rel, accountUrls, extra = []) {
   return [...out.values()].sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.value.localeCompare(b.value)).map((l) => ({
     tier: "lead", what: l.kind === "url" ? l.value.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") : l.value,
     url: l.kind === "url" ? l.value : l.kind === "domain" ? `https://${l.value}` : "",
-    meta: `${WORD[l.kind]} · ${l.from.join(", ")}${l.tied ? "" : " · on a profile not tied to the target"}`,
-    source: l.sources.join(", "), key: l.key, lead: { kind: l.kind, value: l.value }, from: l.from, tied: l.tied,
+    // A handle found on a profile that is the searched handle in another spelling says so
+    // (handleRoot in similar.js). It is a reason to look, not a tie.
+    meta: `${WORD[l.kind]} · ${l.from.join(", ")}${l.tied ? "" : " · on a profile not tied to the target"}${l.kind === "handle" && sameRoot(l.value, searched) ? " · a spelling of the searched handle" : ""}`,
+    source: l.sources.join(", "), key: l.key, lead: { kind: l.kind, value: l.value }, from: l.from, tied: l.tied, ...(l.kind === "handle" && sameRoot(l.value, searched) ? { spelling: true } : {}),
     // via, source: what the pivot trail of the case this opens will say about the hop.
     action: l.kind === "handle" || l.kind === "email" ? { label: "Investigate this", pivot: "investigate", value: l.value, ...(l.kind === "handle" ? { type: "username" } : {}), via: `the ${WORD[l.kind]} ${l.value}`, source: l.from.join(", ") } : l.kind === "domain" ? { label: "Open in Recon", pivot: "recon", value: l.value, type: "domain", via: `the domain ${l.value}`, source: l.from.join(", ") } : null,
   // A lead's link is the lead itself: the domain, or the link as it was found on the profile.
@@ -747,6 +749,10 @@ export function buildEvidence(collected, target, typeArg) {
   // a full name. Its facts are kept apart (see `added` in the result).
   const simBase = similarBase(target, type);
   const primaryName = primary?.named ? primary.label : "";
+  // A common handle (short, a first name, an ordinary word) is not swept for its spellings until
+  // the case knows something else about the person: sweepGate in similar.js.
+  const mainProfiles = primary ? profiles.filter((p) => primary.members.includes(p.id)) : [];
+  const similarGate = person && simBase ? sweepGate(simBase, { email: type === "email", name: primaryName, location: mainProfiles.find((p) => p.location)?.location || "", bio: mainProfiles.find((p) => (p.bio || "").length >= 12)?.bio || "" }) : null;
   const evaluated = person && simBase ? evaluateSimilar(c.similar, ownProfiles, { handle: searched, own: simBase, name: primaryName, pick: pick?.members }) : {};
   const addedList = withSimilarFacts(addedProfiles(evaluated), searched, secrets);
   for (const p of addedList) {
@@ -1071,7 +1077,7 @@ export function buildEvidence(collected, target, typeArg) {
     : `This is the post activity of the ${x.label} account. Nothing ties that account to ${who}, so it is not read as theirs.`));
   const activity = { own: all.filter((x) => x.own), other: all.filter((x) => !x.own) };
   const offsets = compareOffsets(activity.own.map((x) => ({ label: x.label, answer: x.answer })));
-  return { items, facts, general: dedupeFacts(general), identity, type, similarLine: similarBrief(evaluated), added: addedFacts, activity, offsets, commitsForAi: aiCommits };
+  return { items, facts, similarGate, general: dedupeFacts(general), identity, type, similarLine: similarBrief(evaluated), added: addedFacts, activity, offsets, commitsForAi: aiCommits };
 }
 
 // What the row and the card of a Launchpad record nobody claimed say (the pill word is in present.js).
