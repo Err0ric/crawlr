@@ -22,7 +22,7 @@ import { buildCaseFile } from "./casefile.js";
 import { readSimilar, readProbe, similarBase, probeStatus, readSweep, sweepFromAnswer, sweepList, similarTier, sweepStatus } from "./similar.js";
 import { readPick } from "./identity.js";
 import { readCasework, readSteps, setStep, extendTrail, trailView, selfAuditOn, setSelfAudit, CASEWORK_KEYS } from "./casework.js";
-import { linkPageCandidates, linkPagesUnread, LINK_PAGES_MAX, linkPagesText, LINK_PAGES_SOURCE, readEmailAccounts, readDeep, readArchive, readArchives, archivable, archiveView, readCommitEmail, readCommitEmails, commitEmailsView, readPostActivity, readPostActivities, postActivityView, readArchiveDiff, readArchiveDiffs, archiveDiffView, COMMIT_EMAILS_SOURCE, POST_ACTIVITY_SOURCE, ARCHIVE_SOURCE, profileSourcesText, emailAccountsText, activityView, DEEP_READERS, PROFILE_SOURCE, PROFILE_SOURCE_DESC, EMAIL_ACCOUNTS_SOURCE, EMAIL_ACCOUNTS_DESC, ACTIVITY_SOURCE } from "./deep.js";
+import { readLinkPages, linkHopAccounts, linkHopView, linkPageCandidates, linkPagesUnread, LINK_PAGES_MAX, linkPagesText, LINK_PAGES_SOURCE, readEmailAccounts, readDeep, readArchive, readArchives, archivable, archiveView, readCommitEmail, readCommitEmails, commitEmailsView, readPostActivity, readPostActivities, postActivityView, readArchiveDiff, readArchiveDiffs, archiveDiffView, COMMIT_EMAILS_SOURCE, POST_ACTIVITY_SOURCE, ARCHIVE_SOURCE, profileSourcesText, emailAccountsText, activityView, DEEP_READERS, PROFILE_SOURCE, PROFILE_SOURCE_DESC, EMAIL_ACCOUNTS_SOURCE, EMAIL_ACCOUNTS_DESC, ACTIVITY_SOURCE } from "./deep.js";
 import { personTimeline } from "./timeline.js";
 import { activityViewHtml } from "./renderers.js";
 import { selfAudit, selfAuditText, SELF_AUDIT_TITLE, SELF_AUDIT_NOTE } from "./selfaudit.js";
@@ -541,7 +541,9 @@ $("#main").addEventListener("click", (e) => {
   }
   const jump = e.target.closest("[data-next-jump]"), focus = e.target.closest("[data-next-focus]"), copy = e.target.closest("[data-next-copy]"), rerun = e.target.closest("[data-next-rerun]"), arch = e.target.closest("[data-archive]");
   const commit = e.target.closest("[data-commit-emails]"), posts = e.target.closest("[data-post-activity]"), diff = e.target.closest("[data-archive-diff]"), reading = e.target.closest("[data-open-reading]");
-  if (commit) askCommits(commit);
+  const hop = e.target.closest("[data-link-hop]");
+  if (hop) askHop(hop);
+  else if (commit) askCommits(commit);
   else if (posts) askPosts(posts);
   else if (diff) askDiff(diff);
   else if (reading) openReading(reading.dataset.openReading);
@@ -611,6 +613,32 @@ function lookDone(key, inList, sel) {
   renderLedger({ keep: true });
   if (inList) ($("#nextBody .next-act button") || $("#nextSteps"))?.focus({ preventScroll: true });
   else { const box = rowEl(key)?.querySelector(sel); (box?.querySelector("button:not([aria-disabled=true]), a[href]") || box || rowEl(key)?.querySelector("input"))?.focus({ preventScroll: true }); }
+}
+// The second hop from a link page: one request to CrawlR, which reads up to eight of the accounts
+// that page lists (readers the app already has, never an adult or dating site) and says which
+// name the page back. Only on this click, once per page, and nothing is followed further. The
+// answer is kept with the case as what was found out, with no name or bio.
+async function askHop(b) {
+  const key = b.dataset.linkHop, id = `hop:${key}`, target = state.target, ran = state.ran;
+  if (!person() || state.type !== "username" || state.running || lookBusy.has(id)) return;
+  const r = readLinkPages(state.collected.linkPages), page = r?.pages?.find((p) => `${p.source}:${p.handle}` === key), accounts = linkHopAccounts(page);
+  if (!accounts.length || (r.hops?.[key] && !r.hops[key].retry)) return;
+  lookStart(b, id, "Checking…", `the accounts the ${page.site} page lists`);
+  profileLive.textContent = `Reading ${plural(accounts.length, "account")} the ${page.site} page lists`;
+  let answer;
+  try { answer = { ...(await post("/api/recon/link-hop", { username: target.replace(/^@/, ""), page: page.url, accounts })), asked_at: Date.now() }; }
+  catch (err) { answer = failOf(err); }
+  lookBusy.delete(id);
+  if (!sameCase(target, ran)) return;
+  const now = readLinkPages(state.collected.linkPages) || r;
+  state.collected.linkPages = readLinkPages({ ...now, hops: { ...(now.hops || {}), [key]: answer } }) || now;
+  saveHistory();
+  renderLedger({ keep: true }); renderSourceCards();
+  const box = $$("#sourceCards [data-hop]").find((x) => x.dataset.hop === key);
+  (box?.querySelector("button:not([aria-disabled=true]), a[href]") || box)?.focus({ preventScroll: true });
+  const v = linkHopView(state.collected.linkPages.hops?.[key]);
+  profileLive.textContent = `${page.site} page: ${v ? v.text : "the answer could not be read"}`;
+  if (log.live) log.add(`${LINK_PAGES_SOURCE} · ${page.site} page, listed accounts · ${v ? v.text : "could not be read"}`, v && !v.retry ? (v.tied ? "done" : "none") : "err");
 }
 async function askCommits(b) {
   const key = b.dataset.commitEmails, id = `commit:${key}`, target = state.target, ran = state.ran;
@@ -787,7 +815,7 @@ function renderSourceCards() {
   const push = (id, d, extra) => { if (d !== undefined && d !== null && !d.skipped && sourceCards[id]) { const html = sourceCards[id](d, extra); if (html) cards.push(html); } };
   push("hash", c.hash); push("phone", c.phone);
   push("hibp", c.hibp); push("emailAccounts", c.emailAccounts); push("holehe", c.holehe); push("github", c.github, c.githubDeep); push("githubDeep", c.githubDeep, c.github); push("githubActivity", c.githubActivity); push("gravatar", c.gravatar);
-  push("profiles", c.profiles); push("linkPages", c.linkPages);
+  push("profiles", c.profiles); push("linkPages", c.linkPages, { busy: lookBusy });
   push("sherlock", c.sherlock, c.linkChecks); push("maigret", c.maigret, c.linkChecks); push("platformCheck", c.platformCheck, c.linkChecks);
   // Its rows are the ledger's adult group, so the card and the group cannot disagree.
   // One card for the one source: the check with the adult pass of Sherlock and of Maigret as its parts.

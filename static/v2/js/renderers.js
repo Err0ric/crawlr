@@ -107,13 +107,22 @@ const UNCLAIMED_CARD = "a record the site made by itself for a name in an import
 const CARDS = {
   // The link-in-bio pages the case's bios name: one line per page, with what it answered. A page
   // that was blocked or failed is unknown, and its address stays a lead to open by hand.
-  linkPages: (d) => {
+  linkPages: (d, extra) => {
     const rows = linkPagesView(d);
     if (!rows.length) return "";
     const nRead = rows.filter((r) => r.state === "found").length, down = rows.filter((r) => r.state !== "found" && r.state !== "not_found").length;
+    // The second hop: one click per page reads the accounts it lists and says which name it back.
+    const hopHtml = (r) => {
+      if (!r.hop) return "";
+      const v = r.hop.view, busy = extra?.busy?.has(`hop:${r.key}`);
+      const btn = !v || v.retry ? h`<button type="button" class="btn btn-sm" data-link-hop="${r.key}" ${busy ? raw('aria-disabled="true"') : ""}>${busy ? "Checking…" : v?.retry ? "Try again" : `Check the ${plural(r.hop.n, "listed account")}`}<span class="sr-only">: ${r.site} page</span></button>` : "";
+      const rows = v && !v.retry ? list(v.rows.map((x) => li(h`${raw(link(x.url, `${x.site || "Account"}${x.handle ? ` ${x.handle}` : ""}`, "", { kind: classifyLink({ url: x.url, want: "templated_unverified" }).link_kind }))} <span class="${x.tied ? "small" : "dim small"}">· ${x.word}</span>`))) : "";
+      return h`<div class="link-hop" data-hop="${r.key}">${raw(btn)}${v ? raw(h`<p class="muted small" role="status">${v.text}</p>`) : ""}${raw(rows)}</div>`;
+    };
     return card(LINK_PAGES_SOURCE, tag(`${fmtNum(nRead)} read`, nRead ? "ok" : "") + (down ? " " + tag(`${fmtNum(down)} did not answer`, "warn") : ""),
       h`<p class="muted small">Pages named in the bios of the profiles this run read. One request to each page. A page that would not answer is looked up once in the Internet Archive, and its newest copy is read in its place. Where the archive has an older copy too, links that were on it and are gone from the newest are listed as leads. A short address (bit.ly and the like) is replaced by where it leads: only the shortener is asked.</p>`
-      + list(rows.map((r) => li(h`${raw(r.state === "found" ? read(r.url, r.site) : r.state === "not_found" ? esc(r.site) : link(r.url, r.site, "", { kind: classifyLink({ url: r.url, want: "templated_unverified" }).link_kind }))}${r.name ? raw(h` · ${r.name}`) : ""} <span class="dim small">${r.url.replace(/^https:\/\//, "").replace(/\/$/, "")} · ${r.word}</span>${r.archive ? raw(h` <span class="small">· ${raw(link(r.archive.url, r.archive.word, "", { kind: classifyLink({ url: r.archive.url, want: "evidence" }).link_kind }))}${r.archive.earlier ? raw(h` · ${raw(link(r.archive.earlier.url, r.archive.earlier.word, "", { kind: classifyLink({ url: r.archive.earlier.url, want: "evidence" }).link_kind }))}`) : ""}</span>`) : ""}`)))
+      + list(rows.map((r) => li(h`${raw(r.state === "found" ? read(r.url, r.site) : r.state === "not_found" ? esc(r.site) : link(r.url, r.site, "", { kind: classifyLink({ url: r.url, want: "templated_unverified" }).link_kind }))}${r.name ? raw(h` · ${r.name}`) : ""} <span class="dim small">${r.url.replace(/^https:\/\//, "").replace(/\/$/, "")} · ${r.word}</span>${r.archive ? raw(h` <span class="small">· ${raw(link(r.archive.url, r.archive.word, "", { kind: classifyLink({ url: r.archive.url, want: "evidence" }).link_kind }))}${r.archive.earlier ? raw(h` · ${raw(link(r.archive.earlier.url, r.archive.earlier.word, "", { kind: classifyLink({ url: r.archive.earlier.url, want: "evidence" }).link_kind }))}`) : ""}</span>`) : ""}${raw(hopHtml(r))}`)))
+      + h`<p class="muted small">"Check the listed accounts" reads up to 8 of the accounts a page lists, once each and only on that click, and says which of them name the page back or show its picture. Such an account is tied to the page from both sides. The check stops there: nothing those accounts link to is followed.</p>`
       + h`<p class="muted small">What a page lists is under Leads. A page lists accounts its holder chose to show; that is not proof the same person holds them. Blocked, rate limited and failed are unknown, not absent.</p>`);
   },
   // One line per profile that was read, then every site by what it answered. A site that was

@@ -698,5 +698,34 @@ const AD = (x = {}) => ({
   ok(un.map((x) => x.key).join() === "linktree:samexample,lnkbio:samexample" && un[0].url === "https://linktr.ee/samexample" && D.linkPagesUnread(null, "x").length === 0 && D.linkPagesUnread({ profiles: [], sources }, "").length === 0, "the case's own pages that would not answer, and no others");
 }
 
+// ---- the second hop: do the accounts a page lists name it back? ---------------------------------
+{
+  const profile = { source: "beacons", site: "Beacons", handle: "samdraws", url: "https://beacons.ai/samdraws", display_name: "Sam Draws",
+    accounts: [{ site: "GitHub", handle: "samexample2", url: "https://github.com/samexample2", proof: "listed" }, { site: "Instagram", handle: "sam.draws", url: "https://www.instagram.com/sam.draws/", proof: "listed" }, { site: "GitLab", handle: "samexample2", url: "https://gitlab.com/samexample2", proof: "listed" }],
+    links: ["https://github.com/samexample2", "https://samexample.dev/about"] };
+  const pages = [{ url: "https://beacons.ai/samdraws", source: "beacons", state: "found", profile }, { url: "https://linktr.ee/samdraws", source: "linktree", state: "blocked" }];
+  const A = "0f1e2d3c4b5a6978", FAR = "f0e1d2c3b4a59687";
+  const answer = { state: "ok", asked_at: 1700000000000, page: { url: "https://beacons.ai/samdraws", avatar_hash: A, avatar_default: false }, checks: [
+    { url: "https://github.com/samexample2", site: "GitHub", handle: "samexample2", state: "found", back: true, profile: { name: "Sam <b>", bio: "secret bio", avatar_hash: A } },
+    { url: "https://www.instagram.com/sam.draws/", site: "Instagram", handle: "sam.draws", state: "found", back: false, profile: { avatar_hash: FAR } },
+    { url: "https://gitlab.com/samexample2", site: "GitLab", handle: "samexample2", state: "blocked", back: true, picture: true },
+    { url: "https://pornhub.com/users/x", site: "X", handle: "x", state: "found", back: true }, { url: "javascript:alert(1)", state: "found", back: true }, { url: "https://github.com/samexample2", state: "found", back: true }, "junk",
+  ] };
+  ok(D.linkHopAccounts(D.readLinkPages({ pages }).pages[0]).join() === "https://github.com/samexample2,https://www.instagram.com/sam.draws/,https://gitlab.com/samexample2" && D.linkHopAccounts(D.readLinkPages({ pages }).pages[1]).length === 0 && D.linkHopAccounts(null).length === 0, "a click would check the accounts a read page lists, and a page that was not read has none");
+  const r = D.readLinkPages({ pages, hops: { "beacons:samdraws": answer, "linktree:samdraws": answer, "__proto__": answer } });
+  const hop = r.hops["beacons:samdraws"];
+  ok(Object.keys(r.hops).join() === "beacons:samdraws" && hop.checks.length === 3, "an answer is kept only for a page that lists accounts; an adult site, a script address and a repeat are dropped");
+  ok(hop.checks[0].back && hop.checks[0].picture && !hop.checks[1].back && !hop.checks[1].picture && !hop.checks[2].back && !hop.checks[2].picture, "a link back and a matching picture count only on an account that was read; a blocked one is unknown");
+  ok(!/secret bio|Sam <b>/.test(JSON.stringify(r)), "no name or bio of a checked account is kept with the case");
+  ok(JSON.stringify(D.readLinkPages(JSON.parse(JSON.stringify(r)))) === JSON.stringify(r), "a saved case with a check reads back the same");
+  const v = D.linkPagesView(r);
+  ok(v[0].hop.n === 3 && v[0].hop.view.tied === 1 && v[0].hop.view.text === "1 of 2 accounts read is tied to this page from both sides, 1 did not answer" && v[0].hop.view.rows.map((x) => x.word).join("|") === "names this page back and shows its picture|read, and it does not name this page|blocked by site" && !v[1].hop, "the card says which accounts are tied from both sides, and a blocked one is not a 'no'");
+  ok(D.linkPagesView({ pages })[0].hop.view === null, "before a click there is nothing but the offer");
+  const leads = D.linkPageLeads(r);
+  ok(/listed on the Beacons page beacons\.ai\/samdraws; that account names the page back and shows its picture$/.test(leads.find((l) => l.value === "https://github.com/samexample2").from) && leads.find((l) => l.value === "https://github.com/samexample2").both === true && !/that account/.test(leads.find((l) => l.value === "https://www.instagram.com/sam.draws/").from), "a lead to an account tied from both sides says so, and no other lead does");
+  const down = D.readLinkPages({ pages, hops: { "beacons:samdraws": { error: "x", error_code: "rate_limited", state: "rate_limited" } } });
+  ok(down.hops["beacons:samdraws"].retry === true && D.linkPagesView(down)[0].hop.view.retry && /Nothing was learned/.test(D.linkPagesView(down)[0].hop.view.text) && !D.readLinkPages({ pages, hops: { "beacons:samdraws": { state: "refused" } } }).hops && !D.readLinkPages({ pages, hops: "x" }).hops, "a failed check is kept as a failure to try again, and an unreadable one is dropped");
+}
+
 if (bad) { console.log(`${bad} of ${n} record source checks failed`); process.exit(1); }
 console.log(`${n}/${n} record source checks passed`);

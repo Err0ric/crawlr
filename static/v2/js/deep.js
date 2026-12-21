@@ -24,6 +24,7 @@
 import { safeThumb } from "./present.js";
 import { parseUrl, classifyLink, foundLink, hostOf, isBareHome, ownProfileQuery } from "./links.js";
 import { adultHost } from "./adult.js";
+import { sameAvatar } from "./identity.js";
 
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 // Text from outside: control characters and the characters that reorder or hide text (bidi
@@ -1234,8 +1235,51 @@ export const readLinkPages = memo((raw) => {
     pages.push({ url: pg.url, source: pg.id, site: PROFILE_SITES[pg.id][0], handle: pg.handle, state, ...(state === "found" ? { profile } : {}), ...(archive ? { archive } : {}), ...(line(p.note, 200) ? { note: line(p.note, 200) } : {}),
       ...(state === "failed" || state === "rate_limited" ? { error: line(p.error, 200), error_code: line(p.error_code, 40), error_detail: line(p.error_detail, 200) } : {}), ...(state === "rate_limited" && int(p.retry_after) ? { retry_after: Math.min(int(p.retry_after), 86400) } : {}) });
   }
-  return { pages };
+  // What a click read about the accounts a page lists (POST /api/recon/link-hop), by page.
+  const hops = {};
+  if (isObj(raw.hops)) for (const p of pages) { const k = `${p.source}:${p.handle}`, hop = linkHopAccounts(p).length ? readLinkHop(raw.hops[k]) : null; if (hop) hops[k] = hop; }
+  return { pages, ...(Object.keys(hops).length ? { hops } : {}) };
 });
+// ---- second hop: do the accounts a page lists name the page back? -------------------------------
+// One click per page reads up to LINK_HOP_MAX of the accounts it lists, with readers the app
+// already has, and stops there. An account whose own bio or links name the page is tied to the
+// page from both sides; so is one that shows the page's picture. Neither says who holds the page.
+export const LINK_HOP_MAX = 8;
+// The addresses a read page, or its archived copy, lists as accounts: what a click would check.
+export function linkHopAccounts(page) {
+  const pr = !isObj(page) ? null : page.state === "found" ? page.profile : page.archive ? page.archive.profile : null;
+  return pr ? [...new Set(pr.accounts.map((a) => a.url).filter((u) => u && !adultHost(u)))].slice(0, LINK_HOP_MAX) : [];
+}
+// One page's answer: { checks: [{ url, site, handle, state, back, picture }], asked_at }, a
+// failure kept as a failure with `retry`, or null. No name or bio is kept: only what was found out.
+export function readLinkHop(raw) {
+  if (!isObj(raw)) return null;
+  const at = int(raw.asked_at) || 0;
+  if (failed(raw)) return { ...errorOf(raw), state: raw.state === "rate_limited" ? "rate_limited" : "failed", retry: true, asked_at: at };
+  if (raw.state !== "ok" || !Array.isArray(raw.checks)) return null;
+  const pageHash = isObj(raw.page) && HEX16.test(raw.page.avatar_hash) && raw.page.avatar_default !== true ? raw.page.avatar_hash : "";
+  const checks = [], seen = new Set();
+  for (const c of raw.checks.slice(0, LINK_HOP_MAX)) {
+    const url = isObj(c) ? safeLink(c.url) : "";
+    if (!url || adultHost(url) || seen.has(url.toLowerCase()) || !PROFILE_STATES.includes(c.state)) continue;
+    seen.add(url.toLowerCase());
+    const p = c.state === "found" && isObj(c.profile) ? c.profile : null, found = c.state === "found";
+    const hash = p && HEX16.test(p.avatar_hash) && p.avatar_default !== true ? p.avatar_hash : "";
+    const picture = found && (c.picture === true || (!!hash && !!pageHash && sameAvatar({ avatarHash: hash, avatarDefault: false }, { avatarHash: pageHash, avatarDefault: false })));
+    checks.push({ url, site: line(c.site, 60), handle: line(c.handle, 60), state: c.state, back: found && c.back === true, picture });
+  }
+  return { state: "ok", checks, asked_at: at };
+}
+const HOP_WORD = { found: "read, and it does not name this page", not_found: "no such account", blocked: "blocked by site", rate_limited: "rate limited", unknown: "could not tell", failed: "failed", not_asked: "not a site this check reads" };
+// One page's check as the card shows it: null before a click.
+export function linkHopView(hop) {
+  if (!hop) return null;
+  if (hop.retry) return { retry: true, text: hop.state === "rate_limited" ? "The check was rate limited. Nothing was learned." : "The check failed. Nothing was learned.", rows: [], tied: 0 };
+  const rows = hop.checks.map((c) => ({ url: c.url, site: c.site, handle: c.handle, state: c.state, tied: c.back || c.picture,
+    word: c.back && c.picture ? "names this page back and shows its picture" : c.back ? "names this page back" : c.picture ? "shows the same picture as this page" : HOP_WORD[c.state] }));
+  const tied = rows.filter((r) => r.tied).length, read = rows.filter((r) => r.state === "found").length, down = rows.filter((r) => !["found", "not_found", "not_asked"].includes(r.state)).length;
+  return { retry: false, rows, tied, text: `${tied} of ${plural(read, "account")} read ${tied === 1 ? "is" : "are"} tied to this page from both sides${down ? `, ${down} did not answer` : ""}` };
+}
 // "2 pages read (Carrd, Beacons), 1 did not answer (Linktree blocked by site)"
 export function linkPagesText(d) {
   const r = readLinkPages(d);
@@ -1257,7 +1301,9 @@ export function linkPageLeads(d) {
     const where = `${p.site} page ${p.url.replace(/^https:\/\//, "").replace(/\/$/, "")}`;
     const from = page.state === "found" ? `listed on the ${where}` : `listed on an archived copy of the ${where}, captured ${dayOf(page.archive.timestamp)}; the page may have changed since`;
     const seen = new Set();
-    for (const u of [...p.profile.accounts.map((a) => a.url), ...p.profile.links]) if (!adultHost(u) && !seen.has(u.toLowerCase())) { seen.add(u.toLowerCase()); out.push({ kind: "url", value: u, from, page: p.url }); }
+    // An account a click showed to name this page back, or to show its picture, says so.
+    const hop = r.hops?.[`${page.source}:${page.handle}`], both = new Map((hop && !hop.retry ? hop.checks : []).filter((c) => c.back || c.picture).map((c) => [c.url.toLowerCase(), c.back && c.picture ? "; that account names the page back and shows its picture" : c.back ? "; that account names the page back" : "; that account shows the same picture as the page"]));
+    for (const u of [...p.profile.accounts.map((a) => a.url), ...p.profile.links]) if (!adultHost(u) && !seen.has(u.toLowerCase())) { seen.add(u.toLowerCase()); out.push({ kind: "url", value: u, from: from + (both.get(u.toLowerCase()) || ""), page: p.url, ...(both.has(u.toLowerCase()) ? { both: true } : {}) }); }
     // The handle an account goes by there is a handle to look up, on a click.
     for (const a of p.profile.accounts) if (a.handle && !adultHost(a.url) && !seen.has(`@${a.handle.toLowerCase()}`)) { seen.add(`@${a.handle.toLowerCase()}`); out.push({ kind: "handle", value: a.handle, from: `the ${a.site} account ${from}`, page: p.url }); }
     // Taken off the page between the archive's oldest copy and its newest.
@@ -1275,7 +1321,7 @@ export function linkPagesView(d) {
   const r = readLinkPages(d);
   if (!r || failed(r)) return [];
   const n = (pr) => plural(new Set([...pr.accounts.map((a) => a.url), ...pr.links]).size, "link");
-  return r.pages.map((p) => ({ site: p.site, url: p.url, state: p.state, word: p.state === "found" ? `${n(p.profile)} listed` : PROFILE_STATE_WORD[p.state], name: p.state === "found" ? p.profile.name : "",
+  return r.pages.map((p) => ({ key: `${p.source}:${p.handle}`, ...(linkHopAccounts(p).length ? { hop: { n: linkHopAccounts(p).length, view: linkHopView(r.hops?.[`${p.source}:${p.handle}`]) } } : {}), site: p.site, url: p.url, state: p.state, word: p.state === "found" ? `${n(p.profile)} listed` : PROFILE_STATE_WORD[p.state], name: p.state === "found" ? p.profile.name : "",
     ...(p.archive ? { archive: { url: p.archive.url, day: dayOf(p.archive.timestamp), word: `${n(p.archive.profile)} listed in the Internet Archive's copy of ${dayOf(p.archive.timestamp)}`,
       ...(p.archive.earlier ? { earlier: { url: p.archive.earlier.url, day: dayOf(p.archive.earlier.timestamp), word: `${plural(new Set([...p.archive.earlier.accounts.map((a) => a.url), ...p.archive.earlier.links]).size, "link")} taken off since the copy of ${dayOf(p.archive.earlier.timestamp)}` } } : {}) } } : {}) }));
 }
