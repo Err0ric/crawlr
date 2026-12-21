@@ -143,6 +143,46 @@ def _content_block(username: str) -> dict | None:
     return {"kind": found["kind"], "source": s["source"], "snippet": s["snippet"], "url": s["url"]}
 
 
+# --------------------------------------------------------------------------------------
+# What the adult pass itself reads. A link hub's page, an account name found on it, the title
+# of an archived profile: each is new text about the person, met after `gate` let the pass
+# start. It goes through the same rules before anything it led to is returned.
+# --------------------------------------------------------------------------------------
+FOUND_REASONS = {
+    "name": "An account linked from a page found for this handle states an age under 18 in its name.",
+    "word": "An account linked from a page found for this handle carries a word that marks it as a minor's.",
+}
+
+
+def found_name_block(name: str, source: str = "") -> tuple[int, dict] | None:
+    """The handle check, for an account name found during the adult pass (the slug of a linked
+    creator account). (400, body) when it fails, else None. The name is never repeated."""
+    engine = minor_rules.ENGINE
+    if engine is None:
+        return 400, _body(REASONS["rules"])
+    hit = engine.handle_hit(name)
+    if not hit:
+        return None
+    _log_block("found_name", hit[1], hit[0])
+    return 400, _body(FOUND_REASONS["name" if hit[0] == "age" else "word"], kind="age", source=str(source)[:80], snippet="", url="")
+
+
+def found_text_block(username: str, entries: list[dict]) -> tuple[int, dict] | None:
+    """The content check, for text read during the adult pass. `entries` are what
+    minor_rules.Engine.scan takes: {source, url, name, bio, text}. (400, body) when the text
+    suggests a minor, else None. Without the rules file everything is refused."""
+    engine = minor_rules.ENGINE
+    if engine is None:
+        return 400, _body(REASONS["rules"])
+    found = engine.scan(entries, username, _today())
+    if not found["blocked"]:
+        return None
+    s = found["signal"]
+    _log_block("found_text", s["rule"], found["kind"], strength=s["strength"])
+    # No address: the text came from an adult or dating page, and a block never links to one.
+    return 400, _body(CONTENT_REASONS[found["kind"]], kind=found["kind"], source=s["source"], snippet=s["snippet"], url="")
+
+
 def gate_fields(refused: tuple[int, dict]) -> dict:
     """The same refusal as the fields a module returns (the second lock, behind the router)."""
     body = refused[1]

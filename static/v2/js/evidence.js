@@ -1023,7 +1023,10 @@ export function buildEvidence(collected, target, typeArg) {
   }
 
   // --- adult and dating sites: their own group, from the unfiltered case -----------------
-  for (const r of adultRows(collected, target, type)) items.push(r);
+  // A linked account is "corroborated" only when the page that lists it is one this case ties to
+  // the person: a profile (or link page) of the primary identity, or one joined to it by a link.
+  const tiedPages = new Set(person ? profiles.filter((p) => { const r = rel.get(p.id); return r && (r.inPrimary || r.tier === "linked"); }).map((p) => linkParts(p.url)?.key).filter(Boolean) : []);
+  for (const r of adultRows(collected, target, type, { tied: (u) => tiedPages.has(linkParts(u)?.key) })) items.push(r);
 
   // --- leads --------------------------------------------------------------------------
   if (person) {
@@ -1147,7 +1150,7 @@ export const TIERS = [
   { id: "matches",    title: "Unverified leads (profile read)", cls: "possible", open: false, blurb: "A profile was read under this handle and nothing ties it to the primary identity: no cross-link, no shared picture, page, address or key. Its name fits, or it carries no name that conflicts. That is a lead, not a match: open the ones that matter and look for a tie." },
   { id: "different",  title: "Exists (different person)", cls: "",          open: false, blurb: "A profile was read, and the name on it conflicts with the primary identity. These are other people who use the same handle. Nothing is removed: each row asks you to check whether that person is connected to the one this case is about." },
   { id: "unverified", title: "Unverified",                cls: "",          open: true,  blurb: "A tool reported the handle and nothing was read, or the site blocked the check. Many sites answer yes to any name. Open and check before relying on one." },
-  { id: "adult",      title: ADULT_GROUP,                 cls: "",          open: false, blurb: `${ADULT_NOTICE} Each row says how it is known. Nothing here is tied to the target, and no picture or post is ever loaded.` },
+  { id: "adult",      title: ADULT_GROUP,                 cls: "",          open: false, blurb: `${ADULT_NOTICE} Each row says how it is known. Nothing here is tied to the target unless the row says a page of the person's own lists the account, and no picture or post is ever loaded.` },
   { id: "lead",       title: "Leads from profiles",       cls: "",          open: true,  blurb: "Handles, addresses, domains and links found on the profiles above. Each says where it came from. They are places to look next, not findings about this target, and nothing is followed until you click." },
   // aside: a group that is offered beside the findings. It does not stand in for "nothing found".
   { id: "similar",    title: SIMILAR_GROUP,               cls: "",          open: false, aside: true, blurb: SIMILAR_BLURB },

@@ -1,9 +1,12 @@
+from typing import Annotated
+
 from fastapi import APIRouter, HTTPException, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from core import adult_guard, profile_record, validate
 from modules.adult_check import run_adult_check
+from modules.adult_leads import ARCHIVE_SITES, refusal_of, run_hub_leads, run_profile_archive, run_promo_search
 from modules.sherlock import run_sherlock
 from modules.holehe import run_holehe
 from modules.harvester import run_harvester
@@ -125,6 +128,57 @@ async def adult_check_scan(req: AdultCheckRequest, request: Request):
     _mine(request)
     username = validate.username(req.username)
     return _adult_gate(username) or await run_adult_check(username)
+
+
+class AdultHubsRequest(BaseModel):
+    username: str = Short
+    pages: list[Annotated[str, Field(max_length=300)]] = Field(default_factory=list, max_length=12)   # link pages the case already found
+
+
+class AdultArchiveRequest(BaseModel):
+    username: str = Short
+    site: str = Field(min_length=1, max_length=20)
+    slug: str = Field(min_length=2, max_length=50)
+
+
+def _adult_answer(answer: dict):
+    """An answer of modules/adult_leads.py: a refusal by the guard goes out as the same 400 or
+    409 the adult pass gives, so the page records the block the same way."""
+    refused = refusal_of(answer)
+    return JSONResponse(status_code=refused[0], content=refused[1]) if refused else answer
+
+
+@router.post("/adult-hubs")
+async def adult_hubs(req: AdultHubsRequest, request: Request):
+    """Opt-in, on a click: the creator accounts linked from this handle's page on the adult link
+    hubs, and from link pages the case already found. Text only. The guard runs before any
+    request and again over what was read."""
+    _mine(request)
+    username = validate.username(req.username)
+    return _adult_gate(username) or _adult_answer(await run_hub_leads(username, req.pages))
+
+
+@router.post("/adult-promo-search")
+async def adult_promo_search(req: AdultCheckRequest, request: Request, x_brave_key: str = Header(..., max_length=200)):
+    """Opt-in, on a click: one Brave Search request with the investigator's own key, read for
+    the accounts its result addresses name. The key is used once and never stored or logged."""
+    _mine(request)
+    username = validate.username(req.username)
+    key = x_brave_key.strip()
+    if not key or not key.isascii() or any(ch.isspace() for ch in key):
+        raise HTTPException(status_code=401, detail="A Brave Search API key is required. Add one in Settings.")
+    return _adult_gate(username) or _adult_answer(await run_promo_search(username, key))
+
+
+@router.post("/adult-archive")
+async def adult_archive(req: AdultArchiveRequest, request: Request):
+    """Opt-in, on a click: which days the Internet Archive captured one creator profile, and the
+    title and description of the newest capture as plain text. Never an image."""
+    _mine(request)
+    username = validate.username(req.username)
+    if req.site not in ARCHIVE_SITES:
+        raise HTTPException(status_code=400, detail="Not a site whose profiles are looked up in the archive.")
+    return _adult_gate(username) or _adult_answer(await run_profile_archive(username, req.site, validate.username(req.slug)))
 
 
 @router.post("/minor-guard")

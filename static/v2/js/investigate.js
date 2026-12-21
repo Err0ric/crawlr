@@ -1,7 +1,7 @@
 // Investigate mode: run sources, build the ledger, AI on request, deep dive, history, notes, export.
 import { howTag, $, $$, h, raw, esc, link, store, toast, post, postAi, ApiError, getKey, aiAvailable, aiCost, freeLeft, userAiKey, providerName, detect, readTarget, notSearchable, baseAddress, handleUsable, TYPE_LABEL, fmtNum, fmtAgo, plural, partialGaps, sourceOutcome, sourceHasResults, sourceCoverage, coverageText, statusForAi, sourceTally, tallyText, download, slug } from "./core.js";
 import { buildEvidence, ledgerTiers, aiSignature, isFinding, factsFor, avatarImages, hashView, hashCoverage, sourcePlan, emailParts, isFreeMail, aiPayloadFor, caseMarkdown, caseAnalysis, deepDiveUrls, ordinaryRequests, adultPassPlan, adultRefusal, makeGuardMemory, storedCase, activityReadings, offsetComparison, FOOTPRINT_NOTE } from "./evidence.js";
-import { adultHost, adultOn, adultAllowed, usernameBody, withoutAdult, scrubResponse, scrubCollected, tallyView, reportForExport, isAdultRow, adultSummary, adultCheckText, guardText, adultFound, isBlockRow, isBlocked, readBlock, blockText, blockHtml, handleOf, readiness, stripGuard, ADULT_NOTICE, ADULT_SOURCE, ADULT_LOG, ADULT_PASS_KEYS, GUARD_VERDICT, NOT_RUN_KINDS, NOT_CHECKED_BLURB, NOT_RUN_BLURB } from "./adult.js";
+import { adultLeadsView, readAdultLeads, ADULT_LEADS_SOURCE, adultHost, adultOn, adultAllowed, usernameBody, withoutAdult, scrubResponse, scrubCollected, tallyView, reportForExport, isAdultRow, adultSummary, adultCheckText, guardText, adultFound, isBlockRow, isBlocked, readBlock, blockText, blockHtml, handleOf, readiness, stripGuard, ADULT_NOTICE, ADULT_SOURCE, ADULT_LOG, ADULT_PASS_KEYS, GUARD_VERDICT, NOT_RUN_KINDS, NOT_CHECKED_BLURB, NOT_RUN_BLURB } from "./adult.js";
 import { session, MODE, normHandle, adultFor, startAdult, mayAddAdult, suspendContent, activeCase, portscanCase, deepDiveFor, makeSuspended, cleanPrefs, mayStore, sheetRowHtml, RUN_IN_PROGRESS_CASE } from "./modes.js";
 import { paintBar, paintStatus } from "./modeui.js";
 import { sourceCards } from "./renderers.js";
@@ -14,7 +14,7 @@ import { makeLinkChecker } from "./linkcheck.js";
 import { readSocial, socialPanel, SOCIAL_CAP } from "./social.js";
 import { readWeb, webPanel, WEB_CAP } from "./websearch.js";
 import { nameCase, nameNotices, nameKnown, nameTierView, profileStatus, directoryText, readNameResult, readProfile, readProfiles, readQualifiers, scrubNames, QUALIFIERS, NAME_SOURCE, NAME_SOURCE_DESC, NAME_NOT_USABLE } from "./names.js";
-import { renderNameKnown, nameNoticesHtml, patchRow, makeLog, renderTiers, bindLedger, renderFacts, renderIdentityFacts, failedNotice, diffRuns, diffNotice, standaloneHtml, makeTabs, setTabCount, renderBrief, casePrint, renderVerdict, bindVerdict, identityHead, skeletonCards, addedFactsHtml, renderAnalysis, renderNext, trailHtml, activityBlocks, readingId, footprintHtml, diffCaptures, diffChoice, diffHint, DIFF_SAME } from "./workbench.js";
+import { adultToolsHtml, renderNameKnown, nameNoticesHtml, patchRow, makeLog, renderTiers, bindLedger, renderFacts, renderIdentityFacts, failedNotice, diffRuns, diffNotice, standaloneHtml, makeTabs, setTabCount, renderBrief, casePrint, renderVerdict, bindVerdict, identityHead, skeletonCards, addedFactsHtml, renderAnalysis, renderNext, trailHtml, activityBlocks, readingId, footprintHtml, diffCaptures, diffChoice, diffHint, DIFF_SAME } from "./workbench.js";
 import { investigateTiles, writeHistory, boundAvatarHash } from "./present.js";
 import { caseSpellings, checkFromProbe, checkFailed, checkLog, readSpellingChecks, SPELLING_SOURCE } from "./variants.js";
 import { readPhone, phoneTileExtra, readRegion, needsCountry, defaultRegion, PHONE_REGIONS, PHONE_SOURCE, PHONE_SOURCE_DESC, PHONE_NOT_USABLE } from "./phone.js";
@@ -22,7 +22,7 @@ import { buildCaseFile } from "./casefile.js";
 import { readSimilar, readProbe, similarBase, probeStatus, readSweep, sweepFromAnswer, sweepList, similarTier, sweepStatus } from "./similar.js";
 import { readPick } from "./identity.js";
 import { readCasework, readSteps, setStep, extendTrail, trailView, selfAuditOn, setSelfAudit, CASEWORK_KEYS } from "./casework.js";
-import { readBlueskyHistory, readBlueskyHistories, blueskyHistoryView, BLUESKY_HISTORY_SOURCE, readLinkPages, linkHopAccounts, linkHopView, linkPageCandidates, linkPagesUnread, LINK_PAGES_MAX, linkPagesText, LINK_PAGES_SOURCE, readEmailAccounts, readDeep, readArchive, readArchives, archivable, archiveView, readCommitEmail, readCommitEmails, commitEmailsView, readPostActivity, readPostActivities, postActivityView, readArchiveDiff, readArchiveDiffs, archiveDiffView, COMMIT_EMAILS_SOURCE, POST_ACTIVITY_SOURCE, ARCHIVE_SOURCE, profileSourcesText, emailAccountsText, activityView, DEEP_READERS, PROFILE_SOURCE, PROFILE_SOURCE_DESC, EMAIL_ACCOUNTS_SOURCE, EMAIL_ACCOUNTS_DESC, ACTIVITY_SOURCE } from "./deep.js";
+import { readProfileSources, LINK_IN_BIO, readBlueskyHistory, readBlueskyHistories, blueskyHistoryView, BLUESKY_HISTORY_SOURCE, readLinkPages, linkHopAccounts, linkHopView, linkPageCandidates, linkPagesUnread, LINK_PAGES_MAX, linkPagesText, LINK_PAGES_SOURCE, readEmailAccounts, readDeep, readArchive, readArchives, archivable, archiveView, readCommitEmail, readCommitEmails, commitEmailsView, readPostActivity, readPostActivities, postActivityView, readArchiveDiff, readArchiveDiffs, archiveDiffView, COMMIT_EMAILS_SOURCE, POST_ACTIVITY_SOURCE, ARCHIVE_SOURCE, profileSourcesText, emailAccountsText, activityView, DEEP_READERS, PROFILE_SOURCE, PROFILE_SOURCE_DESC, EMAIL_ACCOUNTS_SOURCE, EMAIL_ACCOUNTS_DESC, ACTIVITY_SOURCE } from "./deep.js";
 import { personTimeline } from "./timeline.js";
 import { activityViewHtml } from "./renderers.js";
 import { selfAudit, selfAuditText, SELF_AUDIT_TITLE, SELF_AUDIT_NOTE } from "./selfaudit.js";
@@ -296,6 +296,8 @@ function evidence() {
     if (it.canCommitEmails && lookBusy.has(`commit:${it.key}`)) it.commitBusy = true;
     if (it.canPostActivity && lookBusy.has(`post:${it.key}`)) it.postBusy = true;
     if (it.canBlueskyHistory && lookBusy.has(`bluesky:${it.key}`)) it.blueskyBusy = true;
+    // The archive lookup of a linked account: offered while the adult mode is on for this case.
+    if (it.adult?.lead?.archive && adultLeadsOn()) it.adultArchive = { busy: lookBusy.has(`adultarch:${it.key}`), retry: !!readAdultLeads(state.collected.adultLeads)?.archives?.[`${it.adult.lead.site}/${it.adult.lead.slug}`] };
     if (it.archiveDiffPairs) { if (lookBusy.has(`diff:${it.key}`)) it.diffBusy = true; if (diffPick.has(it.key)) it.diffPick = diffPick.get(it.key); }
   }
   return { ...ev, items: state.running ? ev.items.filter((i) => i.tier !== "similar") : ev.items, diff };
@@ -322,7 +324,7 @@ function renderLedger(opts = {}) {
   // The adult group says what its count is made of, under its heading.
   // A case the minor guard stopped has one row in that group's place, open, saying why.
   const stopped = adultItems(items).some(isBlockRow);
-  const tiers = nameTierView(ledgerTiers(state.target, state.type, state.collected).map((t) => (t.id === "adult" ? (stopped ? { ...t, open: true, count: "not checked", blurb: NOT_RUN_KINDS.includes(readBlock(state.collected.adultBlock)?.kind) ? NOT_RUN_BLURB : NOT_CHECKED_BLURB } : { ...t, note: adultSummary(adultItems(items)) }) : t.id === "similar" ? { ...t, ...similarTier(items, readSweep(state.collected.similarSweep, similarBase(state.target, state.type)), { busy: sweepBusy, error: sweepError.target === state.target ? sweepError.text : "", gate: ev.similarGate }) }
+  const tiers = nameTierView(ledgerTiers(state.target, state.type, state.collected).map((t) => (t.id === "adult" ? (stopped ? { ...t, open: true, count: "not checked", blurb: NOT_RUN_KINDS.includes(readBlock(state.collected.adultBlock)?.kind) ? NOT_RUN_BLURB : NOT_CHECKED_BLURB } : { ...t, note: adultSummary(adultItems(items)), ...(adultLeadsOn() ? { tools: adultToolsHtml(adultLeadsView(state.collected, state.target, { hasKey: !!getKey("brave"), busy: { hubs: lookBusy.has("adult:hubs"), search: lookBusy.has("adult:search") }, pages: adultLeadPages().length })) } : {}) }) : t.id === "similar" ? { ...t, ...similarTier(items, readSweep(state.collected.similarSweep, similarBase(state.target, state.type)), { busy: sweepBusy, error: sweepError.target === state.target ? sweepError.text : "", gate: ev.similarGate }) }
     // After a pick the rows that moved to another person are shown, not folded away.
     : t.id === "different" && ev.identity.picked ? { ...t, open: true }
     // Unverified leads stay closed beside a Linked group. With nothing Linked they are what the case has, so they are shown.
@@ -543,6 +545,11 @@ $("#main").addEventListener("click", (e) => {
   const jump = e.target.closest("[data-next-jump]"), focus = e.target.closest("[data-next-focus]"), copy = e.target.closest("[data-next-copy]"), rerun = e.target.closest("[data-next-rerun]"), arch = e.target.closest("[data-archive]");
   const commit = e.target.closest("[data-commit-emails]"), posts = e.target.closest("[data-post-activity]"), diff = e.target.closest("[data-archive-diff]"), reading = e.target.closest("[data-open-reading]");
   const hop = e.target.closest("[data-link-hop]"), bsky = e.target.closest("[data-bluesky-history]");
+  const aHubs = e.target.closest("[data-adult-hubs]"), aSearch = e.target.closest("[data-adult-search]"), aCopy = e.target.closest("[data-adult-copy]"), aArch = e.target.closest("[data-adult-archive]");
+  if (aHubs) return void askAdultLeads(aHubs, "hubs");
+  if (aSearch) return void askAdultLeads(aSearch, "search");
+  if (aArch) return void askAdultArchive(aArch);
+  if (aCopy) { const b = aCopy; navigator.clipboard?.writeText(b.dataset.adultCopy).then(() => { b.textContent = "Copied"; profileLive.textContent = "The search was copied. Paste it into a search engine."; setTimeout(() => { if (b.isConnected) b.textContent = b.dataset.label; }, 1600); }).catch(() => { profileLive.textContent = "The search could not be copied."; }); return; }
   if (hop) askHop(hop);
   else if (bsky) askBluesky(bsky);
   else if (commit) askCommits(commit);
@@ -665,6 +672,64 @@ async function askCommits(b) {
   const v = commitEmailsView(answer);
   profileLive.textContent = `${it.what} commit emails: ${v?.text || ""}${inList ? ` The answer is on the ${it.what} row in the findings.` : ""}`;
   if (log.live) log.add(`${COMMIT_EMAILS_SOURCE} · ${it.what} · ${v?.state === "found" ? `${plural(v.rows.length, "address", "addresses")}${v.partial ? ", and maybe more" : ""}` : v?.state === "none" ? "no address on the commits read" : v?.state === "not_found" ? "no such account" : "could not be read"}`, v?.state === "found" ? "done" : v?.state === "none" || v?.state === "not_found" ? "none" : "err");
+}
+// ---- linked accounts in the adult group -----------------------------------------------------------
+// Three lookups, each on its own click, each only while the adult mode is on and the case was
+// not stopped by the minor guard. The server runs the guard again before any request and over
+// what it reads; a refusal is applied the way a refusal of the adult pass is (adultRefused), so
+// the group is cleared and the case records why.
+const adultLeadsOn = () => state.type === "username" && session.on("adult") && adultAllowed(state.collected, state.target, state.type);
+// The link pages this case found, read again for links to creator accounts alone.
+const adultLeadPages = () => [...new Set((readProfileSources(withoutAdult(state.collected).profiles)?.profiles || []).filter((p) => LINK_IN_BIO.includes(p.source) && p.state === "found" && p.url && !adultHost(p.url)).map((p) => p.url))].slice(0, 4);
+function keepAdultLead(patch) {
+  const now = readAdultLeads(state.collected.adultLeads) || {};
+  const next = readAdultLeads({ ...now, ...patch, archives: { ...(now.archives || {}), ...(patch.archives || {}) } });
+  if (next) state.collected.adultLeads = next; else delete state.collected.adultLeads;
+  saveHistory();
+}
+async function askAdultLeads(b, kind) {
+  const id = `adult:${kind}`, target = state.target, ran = state.ran, handle = handleOf(target), key = kind === "search" ? getKey("brave") : "";
+  if (!adultLeadsOn() || state.running || lookBusy.has(id) || (kind === "search" && !key)) return;
+  lookStart(b, id, "Asking…", kind === "hubs" ? "link hubs" : "web search");
+  profileLive.textContent = kind === "hubs" ? "Reading the link hubs for linked accounts" : "Searching for linked accounts with your Brave Search key";
+  let answer;
+  try { answer = kind === "hubs" ? await post("/api/recon/adult-hubs", { username: handle, pages: adultLeadPages() }) : await post("/api/recon/adult-promo-search", { username: handle }, { "X-Brave-Key": key }); }
+  catch (err) {
+    lookBusy.delete(id);
+    if (!sameCase(target, ran)) return;
+    if (adultRefused(err)) { renderLedger({ keep: true }); return; }
+    answer = { state: "failed", error: String(err?.detail || err?.message || "The lookup failed.").slice(0, 200), error_code: err?.status === 401 ? "auth" : String(err?.code || "request_failed").slice(0, 40) };
+  }
+  lookBusy.delete(id);
+  if (!sameCase(target, ran)) return;
+  keepAdultLead({ [kind]: { ...answer, asked_at: Date.now() } });
+  renderLedger({ keep: true });
+  const v = adultLeadsView(state.collected, target, { hasKey: !!getKey("brave") });
+  profileLive.textContent = v[kind].text;
+  ($("[data-adult-tools] button:not([aria-disabled=true])") || $("[data-adult-tools]"))?.focus({ preventScroll: true });
+  if (log.live) log.add(`${ADULT_LEADS_SOURCE} · ${kind === "hubs" ? "link hubs" : "web search"} · ${answer.state === "failed" ? "could not be asked" : "done"}`, answer.state === "failed" ? "err" : "done");
+}
+async function askAdultArchive(b) {
+  const key = b.dataset.adultArchive, id = `adultarch:${key}`, target = state.target, ran = state.ran;
+  const it = evidence().items.find((i) => i.key === key), lead = it?.adult?.lead;
+  if (!adultLeadsOn() || state.running || lookBusy.has(id) || !lead?.archive) return;
+  const body = { username: handleOf(target), site: lead.site, slug: lead.slug };
+  lookStart(b, id, "Asking…", `archived copy of ${it.what}`);
+  profileLive.textContent = "Asking the Internet Archive for copies of the page";
+  let answer;
+  try { answer = await post("/api/recon/adult-archive", body); }
+  catch (err) {
+    lookBusy.delete(id);
+    if (!sameCase(target, ran)) return;
+    if (adultRefused(err)) { renderLedger({ keep: true }); return; }
+    answer = { state: "failed", error: String(err?.detail || err?.message || "The lookup failed.").slice(0, 200), error_code: String(err?.code || "request_failed").slice(0, 40) };
+  }
+  lookBusy.delete(id);
+  if (!sameCase(target, ran)) return;
+  keepAdultLead({ archives: { [`${lead.site}/${lead.slug}`]: { ...answer, site: lead.site, slug: lead.slug, asked_at: Date.now() } } });
+  renderLedger({ keep: true });
+  rowEl(key)?.querySelector("button, a[href]")?.focus({ preventScroll: true });
+  profileLive.textContent = answer.state === "ok" ? "The Internet Archive answered. The dates and any archived text are on the row." : answer.state === "none" ? "The Internet Archive has no copy of the page." : "The Internet Archive could not be asked.";
 }
 // The handles a Bluesky account has gone by: one request to CrawlR, which asks Bluesky's resolver
 // and the public PLC directory. Only on this click, for one row, and the handle's own server is
