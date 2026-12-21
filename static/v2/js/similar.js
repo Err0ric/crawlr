@@ -382,7 +382,7 @@ export const LINEUP_PILL = {
 export const LINEUP_TIER = { picture: "linked", picture_conflict: "linked", link: "linked", name: "matches" };
 export const NAME_CAVEAT = "A name alone is supporting, not proof.";
 const BUILT = "this handle was built from the name on the primary profile";
-const STRONG = new Set(["cross-link", "avatar", "shared-link"]);
+const STRONG = new Set(["cross-link", "avatar", "shared-link", "shared-token"]);
 const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 const sameWords = (a, b) => a.length >= 2 && b.length >= 2 && a.length === b.length && a.every((t) => b.includes(t));
 // opts.pick: the member ids of the identity the investigator picked (identity.js, rule 9).
