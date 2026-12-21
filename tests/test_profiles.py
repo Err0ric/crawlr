@@ -36,6 +36,7 @@ HOSTS = {
     "launchpad": "api.launchpad.net", "gitea": "gitea.com",
     # link-in-bio pages (a Carrd site is {handle}.carrd.co, so the fragment is the end of the host)
     "linktree": "linktr.ee", "carrd": "samexample.carrd.co", "beacons": "beacons.ai", "biolink": "bio.link", "lnkbio": "lnk.bio",
+    "solo": "solo.to", "taplink": "taplink.cc", "campsite": "campsite.bio", "gunslol": "guns.lol",
     # one source per Mastodon instance: the list is mastodon.INSTANCES and nowhere else
     **{s.ID: s.HOST for s in mastodon.SOURCES},
 }
@@ -92,7 +93,8 @@ def found():
         "gitea.com/api/v1/users/samexample": j(200, fx("gitea_found.json")),
         "linktr.ee/samexample": page(200, fx("linktree_found.html")),
         "samexample.carrd.co/": page(200, fx("carrd_found.html")),
-        **{f"{host}/samexample": page(200, fx("linkinbio_page_handwritten.html").replace("HOST", host)) for host in ("beacons.ai", "bio.link", "lnk.bio")},
+        **{f"{host}/samexample": page(200, fx("linkinbio_page_handwritten.html").replace("HOST", host)) for host in ("beacons.ai", "bio.link", "lnk.bio", "guns.lol")},
+        **{f"{host}/samexample": page(200, fx(f"{name}_found.html")) for name, host in (("solo", "solo.to"), ("taplink", "taplink.cc"), ("campsite", "campsite.bio"))},
         **{f"{s.HOST}/api/v1/accounts/lookup": j(200, masto(s.HOST)) for s in OTHER_INSTANCES},
     }
 
@@ -111,7 +113,7 @@ def absent():
         "launchpad": httpx.Response(404, text=fx("launchpad_not_found.txt"), headers={"content-type": "text/plain;charset=utf-8"}),
         "gitea": j(404, fx("gitea_not_found.json")),
         "linktree": page(404, fx("linktree_not_found.html")), "carrd": page(404, fx("carrd_not_found.html")),
-        **{k: page(404, "<html><title>Not found</title></html>") for k in ("beacons", "biolink", "lnkbio")},
+        **{k: page(404, "<html><title>Not found</title></html>") for k in ("beacons", "biolink", "lnkbio", "solo", "taplink", "campsite", "gunslol")},
         **{s.ID: j(404, fx("mastodon_not_found.json")) for s in OTHER_INSTANCES},
     }
 
@@ -172,8 +174,8 @@ def by_source(out) -> dict:
 # ---- the registry ------------------------------------------------------------------------
 
 def test_the_registry_is_one_module_per_source_with_a_fixed_host_and_no_adult_site():
-    assert len(ALL) == len(set(ALL)) == 30 and set(ALL) == set(HOSTS)
-    assert len({s.SITE for s in pf.SOURCES}) == 30 and len(set(HOSTS.values())) == 30
+    assert len(ALL) == len(set(ALL)) == 34 and set(ALL) == set(HOSTS)
+    assert len({s.SITE for s in pf.SOURCES}) == 34 and len(set(HOSTS.values())) == 34
     package = Path(pf.__file__).parent
     for src in pf.SOURCES:
         # one file per source, except that every Mastodon instance is read by mastodon.py
@@ -236,6 +238,7 @@ def test_every_source_reads_its_profile(monkeypatch):
         "launchpad": (H, "https://launchpad.net/~samexample"),
         "linktree": (H, "https://linktr.ee/samexample"), "carrd": (H, "https://samexample.carrd.co/"),
         "beacons": (H, "https://beacons.ai/samexample"), "biolink": (H, "https://bio.link/samexample"), "lnkbio": (H, "https://lnk.bio/samexample"),
+        "solo": (H, "https://solo.to/samexample"), "taplink": (H, "https://taplink.cc/samexample"), "campsite": (H, "https://campsite.bio/samexample"), "gunslol": (H, "https://guns.lol/samexample"),
         "gitea": (H, "https://gitea.com/samexample"),
         **{s.ID: ("SamExample", f"https://{s.HOST}/@SamExample") for s in OTHER_INSTANCES},
     }
@@ -310,7 +313,7 @@ def test_pictures_are_hashed_on_the_server_and_no_picture_address_is_returned(mo
         assert needle not in text, needle
     assert not re.search(r"\.(?:png|jpe?g|gif|webp|svg)\b", text.replace(THUMB, ""))
     p = by_source(out)
-    without = {"hackernews", "npm", "lichess", "wikipedia", "codeforces", "launchpad", "carrd", "beacons", "biolink", "lnkbio"}
+    without = {"hackernews", "npm", "lichess", "wikipedia", "codeforces", "launchpad", "carrd", "beacons", "biolink", "lnkbio", "solo", "taplink", "campsite", "gunslol"}
     for source, row in p.items():
         if source in without:
             assert row["avatar_state"] == "none" and row["avatar_hash"] == "" and row["thumb"] == "", source
@@ -1190,7 +1193,7 @@ def test_carrd_reads_the_anchors_that_lead_off_the_site(monkeypatch):
     assert cd["avatar_state"] == "none" and cd["bio"] == ""
 
 
-@pytest.mark.parametrize("source", ["beacons", "biolink", "lnkbio"])
+@pytest.mark.parametrize("source", ["beacons", "biolink", "lnkbio", "gunslol"])
 def test_an_unrecorded_service_is_found_only_when_the_page_names_itself(monkeypatch, source):
     host = HOSTS[source]
     world(monkeypatch, found())
@@ -1202,6 +1205,58 @@ def test_an_unrecorded_service_is_found_only_when_the_page_names_itself(monkeypa
         pf.clear_cache_for_tests()
         world(monkeypatch, with_source(source, page(200, other)))
         assert run()["sources"][source]["state"] == "unknown"
+
+
+def test_solo_names_itself_with_the_attributes_in_either_order(monkeypatch):
+    world(monkeypatch, found())
+    row = by_source(run())["solo"]
+    # not "#", not solo.to's own front page
+    assert row["links"] == ["https://github.com/samexample", "https://instagram.com/sam.example", "https://sam.example.org/blog"]
+    assert [a["handle"] for a in row["accounts"]] == ["samexample", "sam.example"] and row["display_name"] == "Sam Example · solo.to"
+
+
+def test_taplink_and_campsite_are_read_from_the_data_the_page_carries(monkeypatch):
+    world(monkeypatch, found())
+    rows = by_source(run())
+    # a link block's address, not the picture, not Taplink's own asset host, and not an
+    # address in the middle of a sentence
+    assert rows["taplink"]["links"] == ["https://github.com/samexample", "https://sam.example.org/notes?ref=tap"]
+    assert [a["handle"] for a in rows["taplink"]["accounts"]] == ["samexample"]
+    # Campsite's flat list of values: the two links, not the default picture on its asset host
+    assert rows["campsite"]["links"] == ["https://github.com/samexample", "https://mastodon.social/@samexample"]
+    assert len(rows["campsite"]["accounts"]) == 2
+    # the same page under another handle's address is not this handle's
+    for source, name in (("taplink", "taplink"), ("campsite", "campsite")):
+        pf.clear_cache_for_tests()
+        world(monkeypatch, with_source(source, page(200, fx(f"{name}_found.html").replace("/samexample", "/somebody"))))
+        assert run()["sources"][source]["state"] == "unknown"
+
+
+def test_page_data_is_read_within_limits_and_never_run():
+    deep = "[" * 5000 + '"https://deep.example.org/x"' + "]" * 5000
+    page_ = ('<script type="application/ld+json">{"@context":"https://schema.org","sameAs":["https://github.com/samexample","https://cdn.example.org/a.js","https://fonts.gstatic.com/x"],'
+             '"n":1,"t":"see https://inline.example.org now"}</script><script type="application/json">{broken</script>'
+             '<script>window.__DATA__ = {"u":"https://sam.example.org/"}; window.fn = function(){ return "https://code.example.org/" }; window.bad = {oops</script>'
+             f'<script type="application/json">{deep}</script>')
+    try:
+        got = linkinbio.page_data_links(page_)
+    except RecursionError:              # the standard parser gives up on a value nested this deep; that is a refusal, not a crash of the read
+        got = None
+    if got is not None:
+        assert got[:2] == ["https://github.com/samexample", "https://sam.example.org/"] and "https://code.example.org/" not in got
+        assert not any("cdn." in u or "gstatic" in u or "schema.org" in u or "inline" in u for u in got)
+    many = json.dumps([f"https://h{i}.example.org/" for i in range(1000)])
+    assert len(linkinbio.page_data_links(f'<script type="application/json">{many}</script>')) == linkinbio.MAX_DATA_LINKS
+    assert linkinbio.page_data_links("") == [] and linkinbio.page_data_links("<script>window.x = [1,2</script>") == []
+
+
+@pytest.mark.parametrize("source,location,state", [
+    ("gunslol", "/samexample", "blocked"), ("gunslol", "https://guns.lol/samexample", "blocked"), ("taplink", "/system/challenge.html", "blocked"),
+    ("gunslol", "/login", "unknown"), ("solo", "https://elsewhere.example.org/samexample", "unknown"), ("solo", "", "unknown"),
+])
+def test_a_redirect_back_to_the_page_or_to_a_challenge_is_blocked(monkeypatch, source, location, state):
+    world(monkeypatch, with_source(source, httpx.Response(307, headers={"location": location} if location else {})))
+    assert run()["sources"][source]["state"] == state
 
 
 @pytest.mark.parametrize("source", PAGES)
@@ -1221,6 +1276,7 @@ def test_link_in_bio_states(monkeypatch, source):
     ("linktree", "sam.example_1", True), ("linktree", "sam-example", False), ("linktree", "a" * 31, False),
     ("carrd", "sam-example", True), ("carrd", "sam.example", False), ("carrd", "-sam", False), ("carrd", "sa", False), ("carrd", "sam_example", False),
     ("beacons", "sam.example", True), ("beacons", "s", False), ("biolink", "sam_example", True), ("lnkbio", "sam-example", True),
+    ("solo", "sam-example", True), ("taplink", "s", False), ("campsite", "sam.example", True), ("gunslol", "s", True), ("gunslol", "sam/x", False),
 ])
 def test_link_in_bio_handle_rules(source, handle, ok):
     assert bool(getattr(linkinbio, source).HANDLE_RE.fullmatch(handle)) is ok

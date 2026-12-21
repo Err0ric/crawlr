@@ -1,5 +1,5 @@
 // The three sources that read a record instead of guessing that one exists:
-//   Profile sources     POST /api/recon/profiles          a handle's public record on 30 sites
+//   Profile sources     POST /api/recon/profiles          a handle's public record on 34 sites
 //   Accounts and keys   POST /api/recon/email-accounts    the GitHub account and OpenPGP keys behind an address
 //   GitHub activity     POST /api/recon/github-activity   when an account's public events happen
 // and four lookups that run only on a click, each for one read profile:
@@ -70,7 +70,7 @@ export const PROVENANCE = { record: "site record", self: "self-declared", tool: 
 
 // ---- profile sources -----------------------------------------------------------------------------
 export const PROFILE_SOURCE = "Profile sources";
-export const PROFILE_SOURCE_DESC = "reads the public record for this handle on 30 sites: 25 with an open API (name, bio, links, dates and linked accounts) and five link-in-bio pages (Linktree, Carrd, Beacons, bio.link, lnk.bio), whose links out are listed";
+export const PROFILE_SOURCE_DESC = "reads the public record for this handle on 34 sites: 25 with an open API (name, bio, links, dates and linked accounts) and nine link-in-bio pages (Linktree, Carrd, Beacons, bio.link, lnk.bio, Solo.to, Taplink, Campsite.bio, guns.lol), whose links out are listed";
 // id -> [site name, the host a profile address must be on]. The names and hosts are CrawlR's own:
 // a stored case or a case file cannot rename a site or point a profile somewhere else.
 // Mastodon: one source per instance, and the same handle on two instances is two accounts. The
@@ -97,8 +97,9 @@ export const PROFILE_SITES = {
   // Link-in-bio pages (modules/profiles/linkinbio.py): a page that lists a person's other accounts.
   // A Carrd site is a subdomain, {handle}.carrd.co ("sub"), and its address has no path.
   linktree: ["Linktree", "linktr.ee"], carrd: ["Carrd", "carrd.co", "sub"], beacons: ["Beacons", "beacons.ai"], biolink: ["bio.link", "bio.link"], lnkbio: ["lnk.bio", "lnk.bio"],
+  solo: ["Solo.to", "solo.to"], taplink: ["Taplink", "taplink.cc"], campsite: ["Campsite.bio", "campsite.bio"], gunslol: ["guns.lol", "guns.lol"],
 };
-export const LINK_IN_BIO = ["linktree", "carrd", "beacons", "biolink", "lnkbio"];
+export const LINK_IN_BIO = ["linktree", "carrd", "beacons", "biolink", "lnkbio", "solo", "taplink", "campsite", "gunslol"];
 export const PROFILE_STATES = ["found", "not_found", "blocked", "rate_limited", "unknown", "failed", "not_asked"];
 // Only "found" and "not_found" say whether the account is there. The rest are unknown.
 export const PROFILE_STATE_WORD = { found: "profile read", not_found: "not found", blocked: "blocked by site", rate_limited: "rate limited", unknown: "could not tell", failed: "failed", not_asked: "not asked" };
@@ -131,7 +132,7 @@ const onHost = (u, host, sub = false) => {
   if (sub) return hn.endsWith(`.${host}`) && /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/.test(hn.slice(0, -host.length - 1)) && x.pathname === "/" && !x.search && !x.hash;
   return hn === host && x.pathname.replace(/\/+$/, "").length > 0;
 };
-// Which of the 30 sources a record, a profile or a ledger row is about: its `source` id, else the
+// Which of the 34 sources a record, a profile or a ledger row is about: its `source` id, else the
 // host of its address, else its site name. "" when it is none of them. This says which site, not
 // that the row was read: the caller offers a lookup only on a row a source read.
 export function profileSourceId(p) {
@@ -1161,7 +1162,7 @@ export function archiveDiffTexts(d) {
 // ---- link-in-bio pages named in a bio ------------------------------------------------------------
 // POST /api/recon/link-pages. A bio often carries the address of the holder's link-in-bio page,
 // under a handle of their choosing. The run reads the pages its profiles name (at most
-// LINK_PAGES_MAX, the five services' own hosts only) and lists what each links to as leads.
+// LINK_PAGES_MAX, the link-in-bio services' own hosts only) and lists what each links to as leads.
 // Nothing a page links to is followed without a click.
 export const LINK_PAGES_SOURCE = "Link-in-bio pages";
 export const LINK_PAGES_MAX = 4;
@@ -1181,7 +1182,7 @@ export function linkPageOf(u) {
   return null;
 }
 // A link-in-bio address typed into a bio with no scheme in front.
-const BARE_LINK_PAGE = /(?:^|[^\w@/.-])((?:linktr\.ee|beacons\.ai|bio\.link|lnk\.bio)\/[A-Za-z0-9._-]{1,60}|[a-z0-9-]{1,60}\.carrd\.co)(?![\w-])/gi;
+const BARE_LINK_PAGE = /(?:^|[^\w@/.-])((?:linktr\.ee|beacons\.ai|bio\.link|lnk\.bio|solo\.to|taplink\.cc|campsite\.bio|guns\.lol)\/[A-Za-z0-9._-]{1,60}|[a-z0-9-]{1,60}\.carrd\.co)(?![\w-])/gi;
 // The pages a run asks for: [{ url, key, from }] from the links and bios its sources returned,
 // in the order found. `handle`: the case's own handle, whose pages the profile sources asked already.
 export function linkPageCandidates(texts, handle = "") {
@@ -1208,7 +1209,7 @@ export function linkPagesUnread(profiles, handle = "") {
   return out;
 }
 // The answer: { pages: [{ url, source, site, handle, state, profile?, note?, retry_after?, error fields }] }.
-// A page is kept only on one of the five services, at the address that service gives the handle.
+// A page is kept only on one of the link-in-bio services, at the address that service gives the handle.
 export const readLinkPages = memo((raw) => {
   if (failed(raw)) return errorOf(raw);
   if (!isObj(raw) || !Array.isArray(raw.pages)) return null;
@@ -1224,7 +1225,12 @@ export const readLinkPages = memo((raw) => {
     // this page: the address is rebuilt here from the time, never taken from the answer.
     const a = state !== "found" && state !== "not_found" && isObj(p.archive) && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(p.archive.timestamp) ? p.archive : null;
     const old = a ? readProfile(isObj(a.profile) ? { ...a.profile, state: "found" } : null) : null;
-    const archive = old && linkPageOf(old.url)?.key === pg.key ? { timestamp: a.timestamp, url: `https://web.archive.org/web/${a.timestamp.replace(/\D/g, "")}/${pg.url}`, profile: { ...old, image: "", thumb: "", avatarHash: "" } } : null;
+    // What the archive's oldest copy listed and its newest does not: links taken off the page
+    // since. Read as a profile so every address and handle passes the same checks.
+    const e = old && isObj(a.earlier) && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(a.earlier.timestamp) && a.earlier.timestamp < a.timestamp ? a.earlier : null;
+    const gone = e ? readProfile({ ...old, bio: "", emails: [], links: Array.isArray(e.links) ? e.links : [], accounts: Array.isArray(e.accounts) ? e.accounts : [], state: "found" }) : null;
+    const earlier = gone && (gone.links.length || gone.accounts.length) ? { timestamp: e.timestamp, url: `https://web.archive.org/web/${e.timestamp.replace(/\D/g, "")}/${pg.url}`, links: gone.links, accounts: gone.accounts } : null;
+    const archive = old && linkPageOf(old.url)?.key === pg.key ? { timestamp: a.timestamp, url: `https://web.archive.org/web/${a.timestamp.replace(/\D/g, "")}/${pg.url}`, profile: { ...old, image: "", thumb: "", avatarHash: "" }, ...(earlier ? { earlier } : {}) } : null;
     pages.push({ url: pg.url, source: pg.id, site: PROFILE_SITES[pg.id][0], handle: pg.handle, state, ...(state === "found" ? { profile } : {}), ...(archive ? { archive } : {}), ...(line(p.note, 200) ? { note: line(p.note, 200) } : {}),
       ...(state === "failed" || state === "rate_limited" ? { error: line(p.error, 200), error_code: line(p.error_code, 40), error_detail: line(p.error_detail, 200) } : {}), ...(state === "rate_limited" && int(p.retry_after) ? { retry_after: Math.min(int(p.retry_after), 86400) } : {}) });
   }
@@ -1254,6 +1260,13 @@ export function linkPageLeads(d) {
     for (const u of [...p.profile.accounts.map((a) => a.url), ...p.profile.links]) if (!adultHost(u) && !seen.has(u.toLowerCase())) { seen.add(u.toLowerCase()); out.push({ kind: "url", value: u, from, page: p.url }); }
     // The handle an account goes by there is a handle to look up, on a click.
     for (const a of p.profile.accounts) if (a.handle && !adultHost(a.url) && !seen.has(`@${a.handle.toLowerCase()}`)) { seen.add(`@${a.handle.toLowerCase()}`); out.push({ kind: "handle", value: a.handle, from: `the ${a.site} account ${from}`, page: p.url }); }
+    // Taken off the page between the archive's oldest copy and its newest.
+    const e = page.state !== "found" && page.archive ? page.archive.earlier : null;
+    if (e) {
+      const was = `listed on the archived copy of the ${where} captured ${dayOf(e.timestamp)} and not on the copy of ${dayOf(page.archive.timestamp)}: taken off the page in between`;
+      for (const u of [...e.accounts.map((a) => a.url), ...e.links]) if (!adultHost(u) && !seen.has(u.toLowerCase())) { seen.add(u.toLowerCase()); out.push({ kind: "url", value: u, from: was, page: p.url }); }
+      for (const a of e.accounts) if (a.handle && !adultHost(a.url) && !seen.has(`@${a.handle.toLowerCase()}`)) { seen.add(`@${a.handle.toLowerCase()}`); out.push({ kind: "handle", value: a.handle, from: `the ${a.site} account ${was}`, page: p.url }); }
+    }
   }
   return out;
 }
@@ -1263,7 +1276,8 @@ export function linkPagesView(d) {
   if (!r || failed(r)) return [];
   const n = (pr) => plural(new Set([...pr.accounts.map((a) => a.url), ...pr.links]).size, "link");
   return r.pages.map((p) => ({ site: p.site, url: p.url, state: p.state, word: p.state === "found" ? `${n(p.profile)} listed` : PROFILE_STATE_WORD[p.state], name: p.state === "found" ? p.profile.name : "",
-    ...(p.archive ? { archive: { url: p.archive.url, day: dayOf(p.archive.timestamp), word: `${n(p.archive.profile)} listed in the Internet Archive's copy of ${dayOf(p.archive.timestamp)}` } } : {}) }));
+    ...(p.archive ? { archive: { url: p.archive.url, day: dayOf(p.archive.timestamp), word: `${n(p.archive.profile)} listed in the Internet Archive's copy of ${dayOf(p.archive.timestamp)}`,
+      ...(p.archive.earlier ? { earlier: { url: p.archive.earlier.url, day: dayOf(p.archive.earlier.timestamp), word: `${plural(new Set([...p.archive.earlier.accounts.map((a) => a.url), ...p.archive.earlier.links]).size, "link")} taken off since the copy of ${dayOf(p.archive.earlier.timestamp)}` } } : {}) } } : {}) }));
 }
 
 // ---- case files and history ---------------------------------------------------------------------------
