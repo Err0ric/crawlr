@@ -174,12 +174,14 @@ async def _pictures(profiles: list[dict]) -> None:
         p["avatar_state"] = ("default" if p["avatar_default"] else "ok") if p["avatar_hash"] else "failed" if p["source"] in asked else "default" if known_default else "none"
 
 
-async def run_profiles(username: str) -> dict:
+async def run_profiles(username: str, only: tuple[str, ...] | None = None) -> dict:
     """Ask every source for one handle. See the module docstring for the answer's shape and
-    for what is kept. The caller validates the handle first (core.validate.username)."""
+    for what is kept. The caller validates the handle first (core.validate.username).
+    `only`: source IDs to ask, for a caller that reads one page (modules/link_pages.py)."""
+    chosen = [src for src in SOURCES if only is None or src.ID in only]
     answers: dict[str, tuple[dict, dict | None]] = {}
     todo = []
-    for src in SOURCES:
+    for src in chosen:
         if not src.HANDLE_RE.fullmatch(username):
             answers[src.ID] = ({"site": src.SITE, "state": "not_asked"}, None)     # not a name this site can hold
             continue
@@ -234,8 +236,8 @@ async def run_profiles(username: str) -> dict:
             whole = settled and (profile is None or profile["avatar_state"] != "failed")
             _cache_put((src.ID, username), entry, profile, CACHE_TTL_OK if whole else CACHE_TTL_PARTIAL)
 
-    sources = {src.ID: answers[src.ID][0] for src in SOURCES}
-    profiles = [answers[src.ID][1] for src in SOURCES if answers[src.ID][1] is not None]
+    sources = {src.ID: answers[src.ID][0] for src in chosen}
+    profiles = [answers[src.ID][1] for src in chosen if answers[src.ID][1] is not None]
     tally = {s: sum(1 for e in sources.values() if e["state"] == s) for s in STATES}
     log.info("profile sources answered", extra={"asked": len(todo), **{k: v for k, v in tally.items() if v}})
     return {"username": username, "profiles": profiles, "sources": sources, "cached": not todo, "asked": [src.ID for src in todo]}

@@ -22,7 +22,7 @@ import { buildCaseFile } from "./casefile.js";
 import { readSimilar, readProbe, similarBase, probeStatus, readSweep, sweepFromAnswer, sweepList, similarTier, sweepStatus } from "./similar.js";
 import { readPick } from "./identity.js";
 import { readCasework, readSteps, setStep, extendTrail, trailView, selfAuditOn, setSelfAudit, CASEWORK_KEYS } from "./casework.js";
-import { readEmailAccounts, readDeep, readArchive, readArchives, archivable, archiveView, readCommitEmail, readCommitEmails, commitEmailsView, readPostActivity, readPostActivities, postActivityView, readArchiveDiff, readArchiveDiffs, archiveDiffView, COMMIT_EMAILS_SOURCE, POST_ACTIVITY_SOURCE, ARCHIVE_SOURCE, profileSourcesText, emailAccountsText, activityView, DEEP_READERS, PROFILE_SOURCE, PROFILE_SOURCE_DESC, EMAIL_ACCOUNTS_SOURCE, EMAIL_ACCOUNTS_DESC, ACTIVITY_SOURCE } from "./deep.js";
+import { linkPageCandidates, linkPagesText, LINK_PAGES_SOURCE, readEmailAccounts, readDeep, readArchive, readArchives, archivable, archiveView, readCommitEmail, readCommitEmails, commitEmailsView, readPostActivity, readPostActivities, postActivityView, readArchiveDiff, readArchiveDiffs, archiveDiffView, COMMIT_EMAILS_SOURCE, POST_ACTIVITY_SOURCE, ARCHIVE_SOURCE, profileSourcesText, emailAccountsText, activityView, DEEP_READERS, PROFILE_SOURCE, PROFILE_SOURCE_DESC, EMAIL_ACCOUNTS_SOURCE, EMAIL_ACCOUNTS_DESC, ACTIVITY_SOURCE } from "./deep.js";
 import { personTimeline } from "./timeline.js";
 import { activityViewHtml } from "./renderers.js";
 import { selfAudit, selfAuditText, SELF_AUDIT_TITLE, SELF_AUDIT_NOTE } from "./selfaudit.js";
@@ -226,7 +226,7 @@ async function runWebSearch() {
 const checkKey = () => `crawlr_checked_${state.target}`;
 const checked = () => new Set(store.get(checkKey(), []));
 
-const SRC_NAME = { sherlock: "Sherlock", maigret: "Maigret", github: "GitHub", holehe: "Holehe", hibp: "Breaches", gravatar: "Gravatar", hunter: "Hunter.io", harvester: "Domain harvest", hash: "Hash lookup", phone: PHONE_SOURCE, nameResult: NAME_SOURCE, enricher: "Profile enrichment", platformCheck: "Platform check", profileScrape: "Profile scrape", githubDeep: "GitHub details", profiles: PROFILE_SOURCE, emailAccounts: EMAIL_ACCOUNTS_SOURCE, githubActivity: ACTIVITY_SOURCE, avatarHash: "Avatar comparison", adultCheck: ADULT_SOURCE, linkCheck: "Link check" };
+const SRC_NAME = { sherlock: "Sherlock", maigret: "Maigret", github: "GitHub", holehe: "Holehe", hibp: "Breaches", gravatar: "Gravatar", hunter: "Hunter.io", harvester: "Domain harvest", hash: "Hash lookup", phone: PHONE_SOURCE, nameResult: NAME_SOURCE, enricher: "Profile enrichment", platformCheck: "Platform check", profileScrape: "Profile scrape", githubDeep: "GitHub details", profiles: PROFILE_SOURCE, linkPages: LINK_PAGES_SOURCE, emailAccounts: EMAIL_ACCOUNTS_SOURCE, githubActivity: ACTIVITY_SOURCE, avatarHash: "Avatar comparison", adultCheck: ADULT_SOURCE, linkCheck: "Link check" };
 // Every count of sources on this page comes from this one tally. The link check is a source like
 // any other: its row is built from the stored results, or from the error if the verifier failed.
 // Counted over the adult-free view: Sherlock and Maigret are never "with results" for rows on
@@ -785,7 +785,7 @@ function renderSourceCards() {
   const push = (id, d, extra) => { if (d !== undefined && d !== null && !d.skipped && sourceCards[id]) { const html = sourceCards[id](d, extra); if (html) cards.push(html); } };
   push("hash", c.hash); push("phone", c.phone);
   push("hibp", c.hibp); push("emailAccounts", c.emailAccounts); push("holehe", c.holehe); push("github", c.github, c.githubDeep); push("githubDeep", c.githubDeep, c.github); push("githubActivity", c.githubActivity); push("gravatar", c.gravatar);
-  push("profiles", c.profiles);
+  push("profiles", c.profiles); push("linkPages", c.linkPages);
   push("sherlock", c.sherlock, c.linkChecks); push("maigret", c.maigret, c.linkChecks); push("platformCheck", c.platformCheck, c.linkChecks);
   // Its rows are the ledger's adult group, so the card and the group cannot disagree.
   // One card for the one source: the check with the adult pass of Sherlock and of Maigret as its parts.
@@ -1009,6 +1009,7 @@ function resultText(key, data) {
   if (ADULT_PASS_KEYS.includes(key)) { const n = (data.results || []).length; return n ? `${plural(n, "site")} reported, listed in their own group` : ""; }
   if (key === "githubDeep") return "";
   if (key === "profiles") return profileSourcesText(data);
+  if (key === "linkPages") return linkPagesText(data);
   if (key === "emailAccounts") return emailAccountsText(data);
   if (key === "githubActivity") { const v = activityView(data); return v && v.state === "ok" ? `${plural(v.events, "public event")}${v.estimate ? `, offset estimate ${v.estimate.label}` : ""}` : ""; }
   // "Wikidata 1 · GitHub 8 · ORCID none · OpenAlex rate limited · Bluesky 1"
@@ -1092,6 +1093,16 @@ async function runSpellings(list) {
   await Promise.all([one(), one()]);
   // Kept in the checked, bounded shape, so History and exports hold nothing else.
   if (c.handleChecks) { c.handleChecks = readSpellingChecks(c.handleChecks, list); if (!Object.keys(c.handleChecks).length) delete c.handleChecks; }
+}
+// What the run's sources returned that a holder wrote: { site, bio, links } per read profile.
+function bioTexts(c) {
+  const rows = (d, k) => (d && !d.error && !d.error_code && Array.isArray(d[k]) ? d[k].filter((r) => r && typeof r === "object") : []);
+  return [
+    ...rows(c.platformCheck, "results").filter((r) => r.state === "found").map((r) => ({ site: r.platform, bio: r.bio, links: r.links })),
+    ...rows(c.profiles, "profiles").filter((r) => r.state === "found").map((r) => ({ site: r.site, bio: r.bio, links: [r.website, ...(Array.isArray(r.links) ? r.links : [])] })),
+    ...rows(c.enricher, "profiles").map((r) => ({ site: r.platform, bio: r.bio, links: r.links })),
+    ...(c.github?.found && !c.github.error ? [{ site: "GitHub", bio: c.github.bio, links: [c.github.blog, c.github.website] }] : []),
+  ];
 }
 async function runSource(label, url, body, headers, key, opts = {}) {
   const row = log.add(label);
@@ -1358,6 +1369,11 @@ export async function run(targetRaw, typeOverride, opts = {}) {
       // And, like GitHub details, when its public events happen. Only for the searched handle's own account.
       if (c.github?.found && sourceOutcome(c.github).state === "ok") after.push(runSource(ACTIVITY_SOURCE, "/api/recon/github-activity", { username: handle }, {}, "githubActivity"));
       await Promise.all(after);
+      // The link-in-bio pages those profiles name in a bio, under whatever handle the holder gave
+      // them. Part of the run: a bio that says "linktr.ee/name" is pointing at that page. What a
+      // page links to stays a lead for a click.
+      const pages = state.cancelled || !on("profiles") ? [] : linkPageCandidates(bioTexts(withoutAdult(c)), handle);
+      if (pages.length) await runSource(LINK_PAGES_SOURCE, "/api/recon/link-pages", { username: handle, urls: pages.map((p) => p.url) }, {}, "linkPages");
     }
     // Compare profile pictures once every profile is in. A passive read of public CDN images;
     // it needs at least two to say anything. If it fails, clusters fall back to the other signals.

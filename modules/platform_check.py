@@ -46,6 +46,7 @@ import httpx
 from core.boilerplate import clean_bio
 from core.errors import MESSAGES, classify
 from core.logging import get_logger
+from modules.profiles.base import safe_link
 
 log = get_logger(__name__)
 
@@ -321,6 +322,72 @@ def _clean_name(raw: str) -> str:
 # --------------------------------------------------------------------------------------
 # Network
 # --------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
+# What the holder wrote on a profile that was read
+#
+# Instagram, Threads and TikTok put the bio, the links under it and whether the account is
+# private in the JSON of the same page the check has already fetched. A private account keeps
+# its posts to itself and still shows these. Recorded 2026-12-20 for a public organisation's
+# account on each site:
+#   Instagram  "biography":"...", "is_private":false, "bio_links":[{"url":"https:\/\/..."}]
+#   Threads    "biography":"...", "text_post_app_is_private":false, "bio_links":[...]
+#   TikTok     "signature":"...", "privateAccount":false, "bioLink":{"link":"https:..."}
+# Nothing more is fetched for this. A page that carries none of the fields adds nothing.
+_JSTR = r'"((?:[^"\\]|\\.){0,2000})"'
+_BIO_FIELDS = {
+    "Instagram": {"bio": r'"biography":' + _JSTR, "private": r'"is_private":(true|false)',
+                  "links": (r'"bio_links":\[(.{0,6000}?)\]', r'"url":' + _JSTR)},
+    "Threads": {"bio": r'"biography":' + _JSTR, "private": r'"text_post_app_is_private":(true|false)',
+                "links": (r'"bio_links":\[(.{0,6000}?)\]', r'"url":' + _JSTR)},
+    "TikTok": {"bio": r'"signature":' + _JSTR, "private": r'"privateAccount":(true|false)',
+               "links": (r'"bioLink":\{(.{0,2000}?)\}', r'"link":' + _JSTR)},
+}
+ALWAYS_READ = tuple(_BIO_FIELDS)      # asked even when a username tool reported the site: that report reads no bio
+_NO_BIO = {"no bio yet", "no bio yet."}
+# A link-in-bio address typed into a bio without its scheme.
+_BARE_LINK = re.compile(r"(?<![\w@/.-])((?:linktr\.ee|beacons\.ai|bio\.link|lnk\.bio)/[A-Za-z0-9._-]{1,60}|[a-z0-9-]{1,60}\.carrd\.co)\b", re.I)
+_TYPED_LINK = re.compile(r"\bhttps?://[^\s<>\"')\]]{4,300}", re.I)
+MAX_BIO_LINKS = 6
+
+
+def _jstr(raw: str) -> str:
+    try:
+        return str(json.loads(f'"{raw}"'))
+    except ValueError:
+        return ""
+
+
+def page_profile(platform: str, body: str, username: str = "", display_name: str = "") -> dict:
+    """{bio, links, private} read from a found profile's page. Pure. Keys are left out when
+    the page does not say."""
+    spec = _BIO_FIELDS.get(platform)
+    if not spec or not body:
+        return {}
+    out: dict = {}
+    m = re.search(spec["bio"], body)
+    raw = _jstr(m.group(1)).strip() if m else ""
+    if raw.lower() in _NO_BIO:
+        raw = ""
+    bio = clean_bio(raw, platform, username, display_name)[:300] if raw else ""
+    if bio:
+        out["bio"] = bio
+    m = re.search(spec["private"], body)
+    if m and m.group(1) == "true":
+        out["private"] = True
+    links: list[str] = []
+    outer, inner = spec["links"]
+    m = re.search(outer, body, re.S)
+    found = [_jstr(x) for x in re.findall(inner, m.group(1))] if m else []
+    typed = [x.rstrip(".,;:!?") for x in _TYPED_LINK.findall(raw)] + ["https://" + x for x in _BARE_LINK.findall(raw)]
+    for value in found + typed:
+        link = safe_link(value)
+        if link and link.lower() not in {x.lower() for x in links}:
+            links.append(link)
+    if links:
+        out["links"] = links[:MAX_BIO_LINKS]
+    return out
+
+
 async def _fetch(client: httpx.AsyncClient, url: str, with_type: bool = False) -> tuple:
     """GET `url` and return (status, final url, body up to MAX_BODY), plus the content type
     when `with_type` is set. The hosts are fixed platform hosts and the handle has been
@@ -345,7 +412,10 @@ async def _fetch_state(client: httpx.AsyncClient, rule: dict, username: str, tim
     except Exception as e:  # noqa: BLE001 - every failure becomes an "unknown" row with a code
         code = classify(e)
         return {"state": "unknown", "evidence": MESSAGES.get(code, MESSAGES["unknown"]), "display_name": "", "error_code": code}
-    return classify_page(rule, username, status, final_url, body)
+    verdict = classify_page(rule, username, status, final_url, body)
+    if verdict["state"] == "found":
+        verdict.update(page_profile(rule["name"], body, username, verdict.get("display_name", "")))
+    return verdict
 
 
 async def _canary_ok(client: httpx.AsyncClient, rule: dict, timeout: float) -> bool:
@@ -372,6 +442,10 @@ def _row(rule: dict, username: str, verdict: dict) -> dict:
     }
     if verdict.get("error_code"):
         row["error_code"] = verdict["error_code"]
+    if state == "found":
+        for k in ("bio", "links", "private"):
+            if verdict.get(k):
+                row[k] = verdict[k]
     return row
 
 
@@ -674,7 +748,9 @@ async def run_platform_check(
     # Sites another tool already covered (lowercase) are skipped. Reddit and Discord are never
     # skipped: the username tools cannot say anything reliable about either (see above).
     covered = {s.strip().lower() for s in sherlock_sites or []}
-    rules = [r for r in RULES if not covered.intersection(r["sherlock"]) and (only is None or r["name"] in only)]
+    # The sites whose page carries a bio are asked all the same: a username tool's report says
+    # the address answered and reads nothing the holder wrote.
+    rules = [r for r in RULES if (r["name"] in ALWAYS_READ or not covered.intersection(r["sherlock"])) and (only is None or r["name"] in only)]
     api = [fn for name, fn in API_ROWS if only is None or name in only]
 
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, max_redirects=5) as client:

@@ -391,9 +391,10 @@ def test_sherlock_sites_are_skipped(monkeypatch):
     calls = []
     fake_sites(monkeypatch, site_responder({}), calls)
     out = asyncio.run(pc.run_platform_check("torvalds", ["Facebook", "Twitter", "threads", "GitHub"]))
-    assert [r["platform"] for r in out["results"]] == ["Instagram", "TikTok", "LinkedIn", "Reddit", "Discord"]
-    assert out["checked"] == 5
-    assert not any(h in c for c in calls for h in ("facebook.com", "x.com", "threads.com"))
+    # Threads is asked all the same: its page carries a bio, and Sherlock's report reads none.
+    assert [r["platform"] for r in out["results"]] == ["Instagram", "Threads", "TikTok", "LinkedIn", "Reddit", "Discord"]
+    assert out["checked"] == 6
+    assert not any(h in c for c in calls for h in ("facebook.com", "x.com"))
     # "X" covers the X row as well
     out = asyncio.run(pc.run_platform_check("torvalds", ["X"]))
     assert "X" not in [r["platform"] for r in out["results"]]
@@ -492,3 +493,37 @@ def test_icons(c):
     assert touch.status_code == 200 and touch.headers["content-type"] == "image/png"
     html = c.get("/").text
     assert 'rel="apple-touch-icon" href="/static/apple-touch-icon.png"' in html and 'href="/static/favicon.svg"' in html
+
+
+# ---- what the holder wrote: bio, the links under it, private ------------------------------
+
+def test_instagram_bio_links_and_private_are_read_from_the_page_already_fetched():
+    got = pc.page_profile("Instagram", fx("instagram_found_bio.html"), "torvalds", "Sam Example")
+    assert got["private"] is True
+    assert got["bio"].startswith("Illustrator") and "commissions open" in got["bio"]
+    # The link under the bio as the page gives it (not Instagram's redirect), then the address
+    # typed into the bio without a scheme. A link to an adult site is never returned.
+    assert got["links"] == ["https://linktr.ee/samdraws", "https://samexample.carrd.co"]
+
+
+def test_tiktok_signature_and_bio_link():
+    got = pc.page_profile("TikTok", fx("tiktok_found_bio.html"), "torvalds", "Torvalds")
+    assert got == {"bio": "drawing things. linktr.ee/samdraws", "links": ["https://beacons.ai/samdraws", "https://linktr.ee/samdraws"]}
+
+
+def test_a_page_without_the_fields_adds_nothing():
+    assert pc.page_profile("Instagram", fx("instagram_found.html"), "torvalds") == {}
+    assert pc.page_profile("TikTok", fx("tiktok_found.html"), "torvalds") == {}
+    assert pc.page_profile("TikTok", '"signature":"No bio yet","privateAccount":false', "torvalds") == {}
+    assert pc.page_profile("Threads", '"biography":"hi there friends","text_post_app_is_private":true,"bio_links":[]', "sam") == {"bio": "hi there friends", "private": True}
+    assert pc.page_profile("Facebook", '"biography":"x"', "sam") == {} and pc.page_profile("Instagram", "", "sam") == {}
+    # a string that is not JSON, a link that is not one, a javascript address
+    assert pc.page_profile("TikTok", '"signature":"ok bio here","bioLink":{"link":"javascript:alert(1)"}', "sam") == {"bio": "ok bio here"}
+
+
+def test_a_found_row_carries_the_bio_and_only_a_found_row(monkeypatch):
+    fake_sites(monkeypatch, site_responder({"instagram.com/torvalds": (200, fx("instagram_found_bio.html")), "tiktok.com/@torvalds": (200, fx("tiktok_not_found.html"))}))
+    rows = by_platform(asyncio.run(pc.run_platform_check("torvalds")))
+    assert rows["Instagram"]["state"] == "found" and rows["Instagram"]["private"] is True
+    assert rows["Instagram"]["links"][0] == "https://linktr.ee/samdraws"
+    assert not any(k in rows["TikTok"] for k in ("bio", "links", "private"))
