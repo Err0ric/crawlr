@@ -875,6 +875,11 @@ async def _check(client: httpx.AsyncClient, rule: dict, username: str, timeout: 
     return row
 
 
+def platform_names() -> frozenset[str]:
+    """The platforms this check asks by itself (not the rows that are only a link to open)."""
+    return frozenset([r["name"] for r in RULES] + [name for name, _ in API_ROWS])
+
+
 async def run_platform_check(
     username: str,
     sherlock_sites: list[str] | None = None,
@@ -894,8 +899,8 @@ async def run_platform_check(
         results = list(await asyncio.gather(*(_check(client, r, username, timeout) for r in rules),
                                             *(fn(client, username, timeout) for fn in api)))
 
-    # Append manual-check-only platforms
-    for plat in MANUAL_PLATFORMS:
+    # Append manual-check-only platforms (not when a fixed subset was asked)
+    for plat in MANUAL_PLATFORMS if only is None else ():
         results.append({
             "platform": plat["name"],
             "url": plat["url"].format(username=username),

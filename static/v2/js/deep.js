@@ -100,6 +100,39 @@ export const PROFILE_SITES = {
   linktree: ["Linktree", "linktr.ee"], carrd: ["Carrd", "carrd.co", "sub"], beacons: ["Beacons", "beacons.ai"], biolink: ["bio.link", "bio.link"], lnkbio: ["lnk.bio", "lnk.bio"],
   solo: ["Solo.to", "solo.to"], taplink: ["Taplink", "taplink.cc"], campsite: ["Campsite.bio", "campsite.bio"], gunslol: ["guns.lol", "guns.lol"],
 };
+// ---- a profile read on an earlier run, blocked on this one --------------------------------------
+// Sites such as Instagram let a server read a profile one hour and show it a login page the next.
+// When this run's platform check was turned away from a profile the last saved run of the same
+// handle read, the earlier reading is kept, marked with when it was read and what the site
+// answered now. It is the same account address, read by the same check: nothing is guessed.
+// A "no such account" this run is never overridden: only "blocked" and "could not tell" are.
+const pcKey = (r) => `${String(r?.platform || "").toLowerCase()}|${String(r?.url || "").toLowerCase()}`;
+export function carryEarlierReads(now, before, beforeTs) {
+  if (!now || typeof now !== "object" || !Array.isArray(now.results) || !before || typeof before !== "object" || !Array.isArray(before.results)) return now;
+  const ts = Number(beforeTs);
+  const was = new Map(before.results.filter((r) => r && typeof r === "object" && r.state === "found" && r.url).map((r) => [pcKey(r), r]));
+  let any = false;
+  const results = now.results.map((r) => {
+    if (!r || typeof r !== "object" || (r.state !== "blocked" && r.state !== "unknown")) return r;
+    const old = was.get(pcKey(r)), at = Number(old?.earlier_at) || ts;
+    if (!old || !Number.isFinite(at) || at <= 0) return r;
+    any = true;
+    return { ...old, earlier_at: at, now_state: r.state, now_evidence: String(r.evidence || "").slice(0, 200) };
+  });
+  return any ? { ...now, results } : now;
+}
+// One platform asked again on a click: its row replaces the one the case holds. A reading that
+// succeeds drops the "read earlier" mark; one that is turned away again keeps the earlier reading.
+export function mergePlatformRetry(have, answer, now = Date.now()) {
+  const row = Array.isArray(answer?.results) ? answer.results.find((r) => r && typeof r === "object" && typeof r.state === "string" && r.platform) : null;
+  if (!row || !have || typeof have !== "object" || !Array.isArray(have.results)) return have;
+  const i = have.results.findIndex((r) => r && String(r.platform || "").toLowerCase() === String(row.platform).toLowerCase());
+  if (i < 0) return have;
+  const old = have.results[i];
+  const shut = row.state === "blocked" || row.state === "unknown";
+  const next = shut && old.state === "found" && old.earlier_at ? { ...old, now_state: row.state, now_evidence: String(row.evidence || "").slice(0, 200), retried_at: now } : { ...row, retried_at: now };
+  return { ...have, results: have.results.map((r, k) => (k === i ? next : r)) };
+}
 export const LINK_IN_BIO = ["linktree", "carrd", "beacons", "biolink", "lnkbio", "solo", "taplink", "campsite", "gunslol"];
 export const PROFILE_STATES = ["found", "not_found", "blocked", "rate_limited", "unknown", "failed", "not_asked"];
 // Only "found" and "not_found" say whether the account is there. The rest are unknown.

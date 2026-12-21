@@ -22,7 +22,7 @@ import { buildCaseFile } from "./casefile.js";
 import { readSimilar, readProbe, similarBase, probeStatus, readSweep, sweepFromAnswer, sweepList, similarTier, sweepStatus } from "./similar.js";
 import { readPick } from "./identity.js";
 import { readCasework, readSteps, setStep, extendTrail, trailView, selfAuditOn, setSelfAudit, CASEWORK_KEYS } from "./casework.js";
-import { readProfileSources, LINK_IN_BIO, readBlueskyHistory, readBlueskyHistories, blueskyHistoryView, BLUESKY_HISTORY_SOURCE, readLinkPages, linkHopAccounts, linkHopView, linkPageCandidates, linkPagesUnread, LINK_PAGES_MAX, linkPagesText, LINK_PAGES_SOURCE, readEmailAccounts, readDeep, readArchive, readArchives, archivable, archiveView, readCommitEmail, readCommitEmails, commitEmailsView, readPostActivity, readPostActivities, postActivityView, readArchiveDiff, readArchiveDiffs, archiveDiffView, COMMIT_EMAILS_SOURCE, POST_ACTIVITY_SOURCE, ARCHIVE_SOURCE, profileSourcesText, emailAccountsText, activityView, DEEP_READERS, PROFILE_SOURCE, PROFILE_SOURCE_DESC, EMAIL_ACCOUNTS_SOURCE, EMAIL_ACCOUNTS_DESC, ACTIVITY_SOURCE } from "./deep.js";
+import { carryEarlierReads, mergePlatformRetry, readProfileSources, LINK_IN_BIO, readBlueskyHistory, readBlueskyHistories, blueskyHistoryView, BLUESKY_HISTORY_SOURCE, readLinkPages, linkHopAccounts, linkHopView, linkPageCandidates, linkPagesUnread, LINK_PAGES_MAX, linkPagesText, LINK_PAGES_SOURCE, readEmailAccounts, readDeep, readArchive, readArchives, archivable, archiveView, readCommitEmail, readCommitEmails, commitEmailsView, readPostActivity, readPostActivities, postActivityView, readArchiveDiff, readArchiveDiffs, archiveDiffView, COMMIT_EMAILS_SOURCE, POST_ACTIVITY_SOURCE, ARCHIVE_SOURCE, profileSourcesText, emailAccountsText, activityView, DEEP_READERS, PROFILE_SOURCE, PROFILE_SOURCE_DESC, EMAIL_ACCOUNTS_SOURCE, EMAIL_ACCOUNTS_DESC, ACTIVITY_SOURCE } from "./deep.js";
 import { personTimeline } from "./timeline.js";
 import { activityViewHtml } from "./renderers.js";
 import { selfAudit, selfAuditText, SELF_AUDIT_TITLE, SELF_AUDIT_NOTE } from "./selfaudit.js";
@@ -296,6 +296,7 @@ function evidence() {
     if (it.canCommitEmails && lookBusy.has(`commit:${it.key}`)) it.commitBusy = true;
     if (it.canPostActivity && lookBusy.has(`post:${it.key}`)) it.postBusy = true;
     if (it.canBlueskyHistory && lookBusy.has(`bluesky:${it.key}`)) it.blueskyBusy = true;
+    if (it.pcRetry && state.type === "username") { it.pcRetryOn = true; if (lookBusy.has(`pc:${it.key}`)) it.pcBusy = true; }
     // The archive lookup of a linked account: offered while the adult mode is on for this case.
     if (it.adult?.lead?.archive && adultLeadsOn()) it.adultArchive = { busy: lookBusy.has(`adultarch:${it.key}`), retry: !!readAdultLeads(state.collected.adultLeads)?.archives?.[`${it.adult.lead.site}/${it.adult.lead.slug}`] };
     if (it.archiveDiffPairs) { if (lookBusy.has(`diff:${it.key}`)) it.diffBusy = true; if (diffPick.has(it.key)) it.diffPick = diffPick.get(it.key); }
@@ -550,6 +551,8 @@ $("#main").addEventListener("click", (e) => {
   if (aSearch) return void askAdultLeads(aSearch, "search");
   if (aArch) return void askAdultArchive(aArch);
   if (aCopy) { const b = aCopy; navigator.clipboard?.writeText(b.dataset.adultCopy).then(() => { b.textContent = "Copied"; profileLive.textContent = "The search was copied. Paste it into a search engine."; setTimeout(() => { if (b.isConnected) b.textContent = b.dataset.label; }, 1600); }).catch(() => { profileLive.textContent = "The search could not be copied."; }); return; }
+  const pcr = e.target.closest("[data-pc-retry]");
+  if (pcr) return void askPlatformAgain(pcr);
   if (hop) askHop(hop);
   else if (bsky) askBluesky(bsky);
   else if (commit) askCommits(commit);
@@ -734,6 +737,28 @@ async function askAdultArchive(b) {
 // The handles a Bluesky account has gone by: one request to CrawlR, which asks Bluesky's resolver
 // and the public PLC directory. Only on this click, for one row, and the handle's own server is
 // never contacted.
+// One site asked again: the platform check for that platform alone, for a row the site blocked.
+async function askPlatformAgain(b) {
+  const key = b.dataset.pcRetry, id = `pc:${key}`, target = state.target, ran = state.ran;
+  if (state.type !== "username" || state.running || lookBusy.has(id)) return;
+  const it = evidence().items.find((i) => i.key === key);
+  if (!it?.pcRetry) return;
+  lookStart(b, id, "Asking…", `${it.what} again`);
+  profileLive.textContent = `Asking ${it.what} again`;
+  let answer = null, fail = "";
+  try { answer = scrubResponse("platformCheck", await post("/api/recon/platform-check", { username: handleOf(target), only: [it.pcRetry] }), state.adultMode); }
+  catch (err) { fail = err?.status === 429 ? "CrawlR's own limit was reached. Try again in a minute." : "The site could not be asked."; }
+  lookBusy.delete(id);
+  if (!sameCase(target, ran)) return;
+  const before = state.collected.platformCheck, next = answer ? mergePlatformRetry(before, answer) : before;
+  const row = next?.results?.find((r) => String(r?.platform || "").toLowerCase() === it.pcRetry.toLowerCase());
+  if (next && next !== before) { state.collected.platformCheck = next; saveHistory(); }
+  renderLedger({ keep: true });
+  rowEl(key)?.querySelector("button, a[href]")?.focus({ preventScroll: true });
+  const said = fail || (!row || next === before ? "The site could not be asked." : row.now_state || row.state === "blocked" || row.state === "unknown" ? `${it.what} turned the check away again.` : row.state === "found" ? `${it.what} answered: the profile was read.` : row.state === "not_found" ? `${it.what} answered: no such account.` : `${it.what} answered.`);
+  profileLive.textContent = said; toast(said, 4000);
+  if (log.live) log.add(`Platform check · ${it.what} asked again · ${said}`, fail ? "err" : "done");
+}
 async function askBluesky(b) {
   const key = b.dataset.blueskyHistory, id = `bluesky:${key}`, target = state.target, ran = state.ran;
   if (!person() || state.running || lookBusy.has(id)) return;
@@ -1485,7 +1510,11 @@ export async function run(targetRaw, typeOverride, opts = {}) {
       const sites = [...(main.sherlock?.results || []), ...(main.maigret?.results || [])].filter((r) => r.confidence !== "false_positive").map((r) => r.site).slice(0, 1000);
       const after = [];
       if (sites.length) after.push(runSource("Profile enrichment", "/api/recon/enrich", { username: handle, sherlock_sites: sites }, {}, "enricher"));
-      if (on("platform")) after.push(runSource("Platform check", "/api/recon/platform-check", { username: handle, sherlock_sites: sites }, {}, "platformCheck"));
+      if (on("platform")) after.push(runSource("Platform check", "/api/recon/platform-check", { username: handle, sherlock_sites: sites }, {}, "platformCheck").then((d) => {
+        // A profile the last saved run read and this run was turned away from keeps that reading, marked.
+        if (d && d !== GUARDED && last && c.platformCheck === d) { c.platformCheck = carryEarlierReads(d, last.results?.platformCheck, last.timestamp); if (c.platformCheck !== d) renderLedger(); }
+        return d;
+      }));
       // One follow-up call when GitHub has the user: organisations, repos, linked accounts, commit emails.
       if (c.github?.found && sourceOutcome(c.github).state === "ok") after.push(runSource("GitHub details", "/api/recon/github-deep", { username: handle }, {}, "githubDeep"));
       // And, like GitHub details, when its public events happen. Only for the searched handle's own account.
