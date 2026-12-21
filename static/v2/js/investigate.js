@@ -22,7 +22,7 @@ import { buildCaseFile } from "./casefile.js";
 import { readSimilar, readProbe, similarBase, probeStatus, readSweep, sweepFromAnswer, sweepList, similarTier, sweepStatus } from "./similar.js";
 import { readPick } from "./identity.js";
 import { readCasework, readSteps, setStep, extendTrail, trailView, selfAuditOn, setSelfAudit, CASEWORK_KEYS } from "./casework.js";
-import { readLinkPages, linkHopAccounts, linkHopView, linkPageCandidates, linkPagesUnread, LINK_PAGES_MAX, linkPagesText, LINK_PAGES_SOURCE, readEmailAccounts, readDeep, readArchive, readArchives, archivable, archiveView, readCommitEmail, readCommitEmails, commitEmailsView, readPostActivity, readPostActivities, postActivityView, readArchiveDiff, readArchiveDiffs, archiveDiffView, COMMIT_EMAILS_SOURCE, POST_ACTIVITY_SOURCE, ARCHIVE_SOURCE, profileSourcesText, emailAccountsText, activityView, DEEP_READERS, PROFILE_SOURCE, PROFILE_SOURCE_DESC, EMAIL_ACCOUNTS_SOURCE, EMAIL_ACCOUNTS_DESC, ACTIVITY_SOURCE } from "./deep.js";
+import { readBlueskyHistory, readBlueskyHistories, blueskyHistoryView, BLUESKY_HISTORY_SOURCE, readLinkPages, linkHopAccounts, linkHopView, linkPageCandidates, linkPagesUnread, LINK_PAGES_MAX, linkPagesText, LINK_PAGES_SOURCE, readEmailAccounts, readDeep, readArchive, readArchives, archivable, archiveView, readCommitEmail, readCommitEmails, commitEmailsView, readPostActivity, readPostActivities, postActivityView, readArchiveDiff, readArchiveDiffs, archiveDiffView, COMMIT_EMAILS_SOURCE, POST_ACTIVITY_SOURCE, ARCHIVE_SOURCE, profileSourcesText, emailAccountsText, activityView, DEEP_READERS, PROFILE_SOURCE, PROFILE_SOURCE_DESC, EMAIL_ACCOUNTS_SOURCE, EMAIL_ACCOUNTS_DESC, ACTIVITY_SOURCE } from "./deep.js";
 import { personTimeline } from "./timeline.js";
 import { activityViewHtml } from "./renderers.js";
 import { selfAudit, selfAuditText, SELF_AUDIT_TITLE, SELF_AUDIT_NOTE } from "./selfaudit.js";
@@ -295,6 +295,7 @@ function evidence() {
   for (const it of ev.items) {
     if (it.canCommitEmails && lookBusy.has(`commit:${it.key}`)) it.commitBusy = true;
     if (it.canPostActivity && lookBusy.has(`post:${it.key}`)) it.postBusy = true;
+    if (it.canBlueskyHistory && lookBusy.has(`bluesky:${it.key}`)) it.blueskyBusy = true;
     if (it.archiveDiffPairs) { if (lookBusy.has(`diff:${it.key}`)) it.diffBusy = true; if (diffPick.has(it.key)) it.diffPick = diffPick.get(it.key); }
   }
   return { ...ev, items: state.running ? ev.items.filter((i) => i.tier !== "similar") : ev.items, diff };
@@ -541,8 +542,9 @@ $("#main").addEventListener("click", (e) => {
   }
   const jump = e.target.closest("[data-next-jump]"), focus = e.target.closest("[data-next-focus]"), copy = e.target.closest("[data-next-copy]"), rerun = e.target.closest("[data-next-rerun]"), arch = e.target.closest("[data-archive]");
   const commit = e.target.closest("[data-commit-emails]"), posts = e.target.closest("[data-post-activity]"), diff = e.target.closest("[data-archive-diff]"), reading = e.target.closest("[data-open-reading]");
-  const hop = e.target.closest("[data-link-hop]");
+  const hop = e.target.closest("[data-link-hop]"), bsky = e.target.closest("[data-bluesky-history]");
   if (hop) askHop(hop);
+  else if (bsky) askBluesky(bsky);
   else if (commit) askCommits(commit);
   else if (posts) askPosts(posts);
   else if (diff) askDiff(diff);
@@ -663,6 +665,31 @@ async function askCommits(b) {
   const v = commitEmailsView(answer);
   profileLive.textContent = `${it.what} commit emails: ${v?.text || ""}${inList ? ` The answer is on the ${it.what} row in the findings.` : ""}`;
   if (log.live) log.add(`${COMMIT_EMAILS_SOURCE} · ${it.what} · ${v?.state === "found" ? `${plural(v.rows.length, "address", "addresses")}${v.partial ? ", and maybe more" : ""}` : v?.state === "none" ? "no address on the commits read" : v?.state === "not_found" ? "no such account" : "could not be read"}`, v?.state === "found" ? "done" : v?.state === "none" || v?.state === "not_found" ? "none" : "err");
+}
+// The handles a Bluesky account has gone by: one request to CrawlR, which asks Bluesky's resolver
+// and the public PLC directory. Only on this click, for one row, and the handle's own server is
+// never contacted.
+async function askBluesky(b) {
+  const key = b.dataset.blueskyHistory, id = `bluesky:${key}`, target = state.target, ran = state.ran;
+  if (!person() || state.running || lookBusy.has(id)) return;
+  const it = evidence().items.find((i) => i.key === key);
+  if (!it?.canBlueskyHistory || (it.blueskyHistory && !it.blueskyHistory.retry)) return;
+  const body = { handle: it.canBlueskyHistory.handle };
+  lookStart(b, id, "Asking…", `Bluesky handle history of ${it.what}`);
+  profileLive.textContent = `Reading the Bluesky handle history of ${body.handle}`;
+  let answer;
+  try { answer = readBlueskyHistory({ ...(await post("/api/recon/bluesky-history", body)), asked_at: Date.now() }); }
+  catch (err) { answer = readBlueskyHistory({ ...body, ...failOf(err) }); }
+  lookBusy.delete(id);
+  if (!sameCase(target, ran)) return;
+  answer ||= readBlueskyHistory({ ...body, ...UNREADABLE, asked_at: Date.now() });
+  if (!answer) { renderLedger({ keep: true }); return; }
+  state.collected.blueskyHistory = putLast(readBlueskyHistories(state.collected.blueskyHistory || {}) || {}, key, answer);
+  saveHistory();
+  lookDone(key, false, '[data-look="bluesky"]');
+  const v = blueskyHistoryView(answer);
+  profileLive.textContent = `Bluesky handle history: ${v?.text || ""}`;
+  if (log.live) log.add(`${BLUESKY_HISTORY_SOURCE} · ${v?.state === "ok" ? plural(v.rows.length, "handle") : v?.state === "not_found" ? "not a Bluesky handle" : v?.state === "no_log" ? "no public log" : "could not be read"}`, v?.state === "ok" ? "done" : v?.retry ? "err" : "none");
 }
 async function askPosts(b) {
   const key = b.dataset.postActivity, id = `post:${key}`, target = state.target, ran = state.ran;

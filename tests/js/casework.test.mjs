@@ -251,7 +251,7 @@ const ANSWER = { url: MURL, state: "ok", count: 212, first: "2017-04-11T09:30:12
   const hostile = file({ ...U.collected, pick: { members: "acct:gitlab" }, trail: { 0: "x" }, nextSteps: [1, 2], archives: { "acct:mastodon.social": { url: "javascript:alert(1)", state: "ok" } } });
   ok(hostile.ok && !("pick" in hostile.entry.results) && !("trail" in hostile.entry.results) && !("nextSteps" in hostile.entry.results) && Object.keys(hostile.entry.results.archives || {}).length === 0 && buildEvidence(hostile.entry.results, H, "username").identity.picked === false, "values that cannot be read are dropped, and the case falls back to the automatic choice");
   ok(!file({ pick: { members: ["acct:gitlab"] }, trail }).ok, "a file with a pick and a trail and no results is still refused");
-  ok(JSON.stringify(C.readCasework(C.readCasework(c))) === JSON.stringify(C.readCasework(c)) && C.CASEWORK_KEYS.join() === "pick,trail,nextSteps,archives,selfAudit,commitEmails,postActivity,archiveDiffs", "reading the investigator's work twice changes nothing");
+  ok(JSON.stringify(C.readCasework(C.readCasework(c))) === JSON.stringify(C.readCasework(c)) && C.CASEWORK_KEYS.join() === "pick,trail,nextSteps,archives,selfAudit,commitEmails,postActivity,archiveDiffs,blueskyHistory", "reading the investigator's work twice changes nothing");
 }
 
 // ---- 9b. "This is me": the investigator's statement, kept in the browser only ----------------------------------------

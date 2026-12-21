@@ -67,6 +67,7 @@ import { scanProfiles, sourceRoles } from "./minorscan.js";
 import { readProfileSources, readEmailAccounts, readActivity, readDeep, profileDetail, detailMarkdown, profileCoverage, emailAccountItems, emailAccountFacts, emailAccountLeads, emailAccountsForAi, emailLookupsDown, activityView, activityForAi, activityMarkdown, proofStrong, readArchives, archiveView, archivable, archiveMarkdown, PROOF_TEXT, PROFILE_SOURCE, PROFILE_STATE_WORD, EMAIL_ACCOUNTS_SOURCE, ACTIVITY_SOURCE, ARCHIVE_SOURCE,
   MASTODON_INSTANCES, unclaimedProfile, profileNoteText, NOT_ACTIVE_NOTE,
   readCommitEmails, commitEmailsFor, commitEmailsView, commitEmailLeads, commitEmailsMarkdown, commitEmailsForAi, COMMIT_EMAILS_SOURCE,
+  readBlueskyHistories, blueskyHistoryFor, blueskyHistoryView, blueskyHistoryLeads, blueskyHistoryMarkdown, BLUESKY_HISTORY_SOURCE,
   readPostActivities, postActivityFor, postActivityView, postActivityLabel, postActivityMarkdown, postActivityForAi, compareOffsets, POST_ACTIVITY_SOURCE,
   linkPageLeads, LINK_PAGES_SOURCE, safeLink, readArchiveDiffs, archiveDiffPairs, archiveDiffView, archiveDiffLeads, archiveDiffMarkdown, archiveDiffTexts } from "./deep.js";
 import { assessCase, suggestNext, factHow, analysisMarkdown, analysisForAi } from "./analysis.js";
@@ -731,6 +732,7 @@ export function buildEvidence(collected, target, typeArg) {
   // The three lookups made on a click for one read profile, each kept by row (deep.js).
   const commitEmails = person ? readCommitEmails(c.commitEmails || {}) || {} : {};
   const postActivity = person ? readPostActivities(c.postActivity || {}) || {} : {};
+  const blueskyHistory = person ? readBlueskyHistories(c.blueskyHistory || {}) || {} : {};
   const archiveDiffs = person ? readArchiveDiffs(c.archiveDiffs || {}) || {} : {};
   // rowLeads: what those lookups found to look at next. readings: the post activity that was
   // read, by row. aiCommits: the commit addresses the model is told (primary identity only).
@@ -889,6 +891,13 @@ export function buildEvidence(collected, target, typeArg) {
             if (ai) aiCommits.push(ai);
           }
         }
+        // The handles a Bluesky account has gone by, once asked. An earlier one is a lead.
+        const bh = blueskyHistoryFor(who), bv = bh ? blueskyHistory[row.key] : null;
+        if (bh) row.canBlueskyHistory = bh;
+        if (bv && bv.handle === bh.handle) {
+          row.blueskyHistory = blueskyHistoryView(bv);
+          if (!other) for (const l of blueskyHistoryLeads(bv)) rowLeads.push({ kind: l.kind, value: l.value, from: l.from, source: BLUESKY_HISTORY_SOURCE, tied });
+        }
         const pa = postActivityFor(who), pv = pa ? postActivity[row.key] : null;
         if (pa) row.canPostActivity = pa;
         // Hacker News names are case sensitive, so there the answer must be about the exact name.
@@ -1020,6 +1029,14 @@ export function buildEvidence(collected, target, typeArg) {
   if (person) {
     const urls = new Set([...accounts.values()].map((a) => linkParts(a.srcUrl || a.url)?.key).filter(Boolean));
     for (const l of buildLeads(c, target, type, profiles, rel, urls, [...(type === "email" ? emailAccountLeads(c.emailAccounts, target) : []), ...rowLeads, ...(type === "username" ? linkPageLeads(c.linkPages).map((l) => ({ kind: l.kind, value: l.value, from: l.from, source: LINK_PAGES_SOURCE, tied: false })) : [])])) items.push(l);
+  }
+
+  // A domain among the leads can be a Bluesky handle: asked on a click, one lead at a time. What
+  // the answer names is shown on the row and is not followed further.
+  for (const it of items) if (it.tier === "lead" && it.lead?.kind === "domain") {
+    const bh = blueskyHistoryFor({ domain: it.lead.value }), bv = bh ? blueskyHistory[it.key] : null;
+    if (bh) it.canBlueskyHistory = bh;
+    if (bv && bv.handle === bh.handle) it.blueskyHistory = blueskyHistoryView(bv);
   }
 
   for (const it of items) if (it.sources) {
@@ -1375,6 +1392,7 @@ export function caseMarkdown({ collected, target, type, ran = 0, tallyLine = "",
     // Post activity, one section per reading, each under a heading that says whose it is. Then
     // whether the offset ranges of the primary identity's readings fit together.
     ...[...activityReadings(ev).own, ...activityReadings(ev).other].filter((x) => x.kind === "post").flatMap((x) => postActivityMarkdown(x.answer, x.standing)),
+    ...Object.values(readBlueskyHistories(collected.blueskyHistory || {}) || {}).flatMap((a) => blueskyHistoryMarkdown(a)),
     ...(offsetComparison(ev).verdict !== "not_enough_data" ? ["## Do the activity readings fit together", `- ${offsetComparison(ev).text} ${offsetComparison(ev).caution}`, ""] : []),
     ...footprintMarkdown(ev, c0, target, type),
     ...adultMarkdown(adult),

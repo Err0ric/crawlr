@@ -57,9 +57,9 @@ const memo = (fn) => { const seen = new WeakMap(); return (raw) => { if (!isObj(
 // collected.archives, .commitEmails, .postActivity and .archiveDiffs are each { [row key]: answer }.
 // A key is an account row's; at most 40 are kept.
 const ROW_KEY = /^acct:[^\u0000-\u001f]{1,76}$/;
-const byRow = (read) => memo((raw) => {
+const byRow = (read, key = ROW_KEY) => memo((raw) => {
   const out = {};
-  for (const [k, v] of Object.entries(raw).slice(0, 40)) { const a = ROW_KEY.test(k) && isObj(v) ? read(v) : null; if (a) out[k] = a; }
+  for (const [k, v] of Object.entries(raw).slice(0, 40)) { const a = key.test(k) && isObj(v) ? read(v) : null; if (a) out[k] = a; }
   return out;
 });
 const askedAt = (raw) => (Number.isFinite(raw.asked_at) && raw.asked_at > 0 ? raw.asked_at : 0);
@@ -1326,10 +1326,79 @@ export function linkPagesView(d) {
       ...(p.archive.earlier ? { earlier: { url: p.archive.earlier.url, day: dayOf(p.archive.earlier.timestamp), word: `${plural(new Set([...p.archive.earlier.accounts.map((a) => a.url), ...p.archive.earlier.links]).size, "link")} taken off since the copy of ${dayOf(p.archive.earlier.timestamp)}` } } : {}) } } : {}) }));
 }
 
+// ---- Bluesky handle history, read on a click ---------------------------------------------------------
+// POST /api/recon/bluesky-history (modules/bluesky_history.py): the handles one Bluesky account
+// has gone by, from the public PLC directory. Asked for a Bluesky profile row, and for a domain
+// among the leads (a domain can be a Bluesky handle). An earlier handle is the same account under
+// another name: a lead to look at, never a second person and never a tie to the target on its own.
+// collected.blueskyHistory: { [row key]: answer } (byRow).
+export const BLUESKY_HISTORY_SOURCE = "Bluesky handle history";
+export const BLUESKY_HISTORY_STATES = ["ok", "not_found", "no_log", "rate_limited", "failed", "refused"];
+const BSKY_HANDLE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,22}[a-z0-9])$/;
+const BSKY_DAY = /^\d{4}-\d{2}-\d{2}$/;
+export const blueskyHandle = (v) => { const s = typeof v === "string" ? v.trim().toLowerCase().replace(/^@/, "") : ""; return BSKY_HANDLE.test(s) && !adultHost(`https://${s}/`) ? s : ""; };
+// What may be asked for a row: { handle }, or null. A Bluesky profile by its address, a lead by its domain.
+export function blueskyHistoryFor(p) {
+  if (!isObj(p)) return null;
+  if (p.domain) { const h = blueskyHandle(p.domain); return h ? { handle: h, lead: true } : null; }
+  const x = parseUrl(typeof p.url === "string" ? p.url : "");
+  const m = x && x.hostname.replace(/^www\./, "") === "bsky.app" ? /^\/profile\/([^/]+)\/?$/.exec(x.pathname) : null;
+  const h = m ? blueskyHandle(decodeURIComponent(m[1])) : "";
+  return h ? { handle: h } : null;
+}
+export const readBlueskyHistory = memo((raw) => {
+  const handle = blueskyHandle(raw.handle);
+  const state = BLUESKY_HISTORY_STATES.includes(raw.state) ? raw.state : failed(raw) ? "failed" : "";
+  if (!handle || !state || state === "refused") return null;
+  const head = { handle, state, asked_at: askedAt(raw) };
+  if (state === "failed" || state === "rate_limited") return { ...head, ...errorOf(raw), ...retryAfter(raw) };
+  if (state !== "ok") return head;
+  const seen = new Set();
+  const handles = list(raw.handles, 30).map((x) => {
+    const h = isObj(x) ? blueskyHandle(x.handle) : "", from = isObj(x) && BSKY_DAY.test(x.from) ? x.from : "";
+    if (!h || !from || seen.has(`${h} ${from}`)) return null;
+    seen.add(`${h} ${from}`);
+    return { handle: h, from, until: BSKY_DAY.test(x.until) && x.current !== true ? x.until : "", current: x.current === true };
+  }).filter(Boolean);
+  // A log with no handle in it says nothing about the account's names.
+  if (!handles.length) return { ...head, state: "failed", error: "The log could not be read.", error_code: "bad_response", error_detail: "" };
+  return { ...head, handles, servers: list(raw.servers, 10).map((s) => blueskyHandle(s)).filter(Boolean) };
+});
+// Kept under an account row, or under a domain among the leads.
+export const readBlueskyHistories = byRow(readBlueskyHistory, /^(acct:[^\u0000-\u001f]{1,76}|lead:domain:[a-z0-9.-]{4,253})$/);
+// The earlier names of the account: every handle in the log that is not the one asked about and
+// is not in use now.
+const earlierHandles = (d) => { const out = []; for (const x of d.handles) if (x.handle !== d.handle && !x.current && !out.some((o) => o.handle === x.handle)) out.push(x); return out; };
+export function blueskyHistoryView(d) {
+  if (!isObj(d) || !BLUESKY_HISTORY_STATES.includes(d.state)) return null;
+  const base = { state: d.state, handle: d.handle, rows: [], retry: false, note: "" };
+  if (d.state === "failed" || d.state === "rate_limited") return { ...base, retry: true, text: d.state === "rate_limited" ? "Bluesky or its directory refused the request for now. That is unknown, not \"no earlier handles\"." : "The handle history could not be read. That is unknown, not \"no earlier handles\"." };
+  if (d.state === "not_found") return { ...base, text: `${d.handle} is not a Bluesky handle now: it resolves to no account.` };
+  if (d.state === "no_log") return { ...base, text: `${d.handle} is a Bluesky account that is not in the public directory, so it has no handle history to read.` };
+  const earlier = earlierHandles(d), now = d.handles.filter((x) => x.current);
+  const rows = d.handles.map((x) => ({ handle: x.handle, current: x.current, asked: x.handle === d.handle, span: x.current ? `since ${x.from}` : x.until && x.until !== x.from ? `${x.from} to ${x.until}` : `on ${x.from}` }));
+  const moved = !now.some((x) => x.handle === d.handle);
+  return { ...base, rows, earlier: earlier.length,
+    text: `${earlier.length ? `This account has gone by ${plural(earlier.length, "other handle")}.` : "This account has had one handle since it was made."}${moved && now.length ? ` It now goes by ${now[0].handle}.` : ""}`,
+    note: "From the public PLC directory: each change was signed by the account. An earlier handle is the same account under another name. It may since have been taken by somebody else, so a profile found under it today is not shown to be this person." };
+}
+// What an answer gives to look at next: an earlier name.bsky.social as a handle, and a handle
+// that is a domain as that site's address (the leads list it as a domain). Never the handle that was asked about.
+export function blueskyHistoryLeads(d) {
+  if (!isObj(d) || d.state !== "ok") return [];
+  const all = [...earlierHandles(d), ...d.handles.filter((x) => x.current && x.handle !== d.handle)];
+  return all.map((x) => { const m = /^([a-z0-9-]{3,18})\.bsky\.social$/.exec(x.handle); return m ? { kind: "handle", value: m[1], from: `${x.current ? "the current" : "an earlier"} Bluesky handle of ${d.handle}` } : /\.bsky\.social$/.test(x.handle) ? null : { kind: "url", value: `https://${x.handle}/`, from: `${x.current ? "the current" : "an earlier"} Bluesky handle of ${d.handle}` }; }).filter(Boolean);
+}
+export function blueskyHistoryMarkdown(d) {
+  const v = blueskyHistoryView(d);
+  if (!v) return [];
+  return [`## Bluesky handle history of ${v.handle}`, `- ${v.text}${v.state === "ok" ? " _(public PLC directory)_" : ""}`, ...v.rows.map((r) => `- \`${r.handle}\` ${r.span}${r.current ? " (current)" : ""}`), ...(v.note ? [`- ${v.note}`] : []), ""];
+}
+
 // ---- case files and history ---------------------------------------------------------------------------
 // The keys as a case may carry them. A value that is not a readable answer is dropped;
 // a failure is kept as a failure, so the source stays "unknown" and never becomes "not found".
-export const DEEP_READERS = { profiles: readProfileSources, emailAccounts: readEmailAccounts, githubActivity: readActivity, archives: readArchives, commitEmails: readCommitEmails, postActivity: readPostActivities, archiveDiffs: readArchiveDiffs, linkPages: readLinkPages };
+export const DEEP_READERS = { profiles: readProfileSources, emailAccounts: readEmailAccounts, githubActivity: readActivity, archives: readArchives, commitEmails: readCommitEmails, postActivity: readPostActivities, blueskyHistory: readBlueskyHistories, archiveDiffs: readArchiveDiffs, linkPages: readLinkPages };
 export function readDeep(results) {
   if (!isObj(results)) return results;
   const out = { ...results };
