@@ -154,8 +154,14 @@ def _ordinary_sources_on_record(monkeypatch):
     yield
     profile_record.clear()
 
-def verify(monkeypatch, username, links, **kw):
+def verify(monkeypatch, username, links, control=False, **kw):
+    """control: leave the made-up handle request on (modules/link_verify.py asks a site once
+    more when a title alone verified a link). Off for the tests that list every request."""
     calls = []
+    if not control:
+        async def never(*a, **k):
+            return False
+        monkeypatch.setattr(lv, "_names_any_handle", never)
     monkeypatch.setattr(lv, "_inner_transport", lambda: httpx.MockTransport(record(calls)))
     rows = asyncio.run(lv.run_link_verify(username, [{"id": str(n), "site": site, "url": url.format(u=username)} for n, (site, url) in enumerate(links)], **kw))
     return rows["results"], calls
@@ -333,3 +339,15 @@ def test_no_ordinary_server_path_has_a_fixed_adult_host_and_github_only_talks_to
     assert hosts <= {"api.github.com", "raw.githubusercontent.com", "github.com", "crawlr.lol", "avatars.githubusercontent.com"}, hosts
     # A link GitHub lists is returned as text. Only the caller-driven fetchers could open it, and
     # both refuse (tests above): verify-links without the opt-in, scrape-profiles always.
+
+
+def test_the_made_up_handle_is_never_asked_of_an_adult_site(monkeypatch):
+    """An ordinary site whose title verified the link is asked once more with a made-up handle.
+    An adult or dating site is not, even with the mode on."""
+    lv.clear_cache_for_tests()
+    links = [("Pornhub", "https://www.pornhub.com/users/{u}"), ("Tinder", "https://tinder.com/@{u}"), ("Example", "https://example.org/u/{u}")]
+    monkeypatch.setattr(lv, "KNOWN_SITES", lv.KNOWN_SITES | {"example.org"})
+    _rows, calls = verify(monkeypatch, "torvalds", links, control=True, adult=True)
+    extra = [c for c in calls if "torvalds" not in c]
+    assert len(extra) == 1 and extra[0].startswith("example.org/u/zq")
+    assert sorted(c for c in calls if "torvalds" in c) == ["example.org/u/torvalds", "tinder.com/@torvalds", "www.pornhub.com/users/torvalds"]

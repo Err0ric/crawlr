@@ -111,6 +111,7 @@ EVIDENCE = {
     "challenge": "The site answered with a bot check instead of the page.",
     # unknown
     "unconfirmed_soft_404": "The site shows what looks like a no-such-user page, but CrawlR has not confirmed that rule.",
+    "names_any_handle": "The site's page names any handle it is asked for, a made-up one too, so it does not show that this profile exists.",
     "to_homepage": "The link redirects to the site's homepage, which can mean no such user or a members-only page.",
     "to_not_found": "The link redirects to an error page, which does not say whether the profile exists.",
     "to_search": "The link redirects to a search page, not to a profile.",
@@ -901,6 +902,53 @@ async def _verify(client: httpx.AsyncClient, username: str, url: str, site: str)
     return {**classify(username, url, status, final_url, body, headers, site), "final_url": final_url}
 
 
+# A site that writes whatever handle is in the address into its title "verifies" every name.
+# So a link verified by the title alone (no recorded rule) is asked once more with a made-up
+# handle in the same place. If that page names the made-up handle too, the title proves
+# nothing. One extra request per address pattern, kept for CONTROL_TTL, counted by the same
+# per-site throttle. When the control cannot be asked, the first answer stands.
+CONTROL_TTL = 6 * 3600
+CONTROL_MAX = 3000
+_controls: "OrderedDict[str, tuple[float, bool]]" = OrderedDict()
+
+
+def control_url(username: str, url: str) -> tuple[str, str, str]:
+    """(pattern, made-up handle, the address with it in the handle's place). ("", "", "")
+    when the handle is not in the host or path exactly once."""
+    parts = urlsplit(url)
+    where = re.compile(r"(?<![A-Za-z0-9])" + re.escape(username) + r"(?![A-Za-z0-9])", re.I)
+    spot = f"{parts.netloc}{parts.path}"
+    if len(where.findall(spot)) != 1:
+        return "", "", ""
+    fake = pc.control_handle()
+    host, path = where.sub("{}", parts.netloc), where.sub("{}", parts.path)
+    pattern = f"{parts.scheme}://{host}{path}".lower()
+    return pattern, fake, f"{parts.scheme}://{host.replace('{}', fake)}{path.replace('{}', fake)}"
+
+
+async def _names_any_handle(client: httpx.AsyncClient, username: str, url: str, site: str) -> bool:
+    # Never on an adult or dating site: such a site is asked about the case's handle only, and
+    # only after core/adult_guard.py has passed that handle.
+    if adult_sites.is_adult_site(site, url):
+        return False
+    pattern, fake, address = control_url(username, url)
+    if not pattern or adult_sites.is_adult_site(url=address):
+        return False
+    hit = _controls.get(pattern)
+    if hit and time.monotonic() - hit[0] < CONTROL_TTL:
+        return hit[1]
+    if not _throttle_take(registrable_domain(_host(url))):
+        return False
+    verdict = await _verify(client, fake, address, site)
+    if verdict.get("error_code"):
+        return False                      # not asked successfully: decided next time
+    echoes = verdict["state"] == "verified"
+    _controls[pattern] = (time.monotonic(), echoes)
+    while len(_controls) > CONTROL_MAX:
+        _controls.popitem(last=False)
+    return echoes
+
+
 def _public_final_url(requested: str, final: str) -> str:
     """The address to show for a verified link: same site only, no credentials, no fragment."""
     try:
@@ -943,6 +991,7 @@ _cache: "OrderedDict[tuple[str, str], tuple[float, dict]]" = OrderedDict()
 def clear_cache_for_tests() -> None:
     _cache.clear()
     _site_hits.clear()
+    _controls.clear()
 
 
 def _cache_key(username: str, url: str) -> tuple[str, str]:
@@ -993,7 +1042,10 @@ async def _one(client: httpx.AsyncClient, sem: asyncio.Semaphore, site_sems: dic
             return {**cached, "cached": True}
         if not _throttle_take(reg):
             return _plain("throttled")
-        row = _row(await _verify(client, username, url, site), url)
+        verdict = await _verify(client, username, url, site)
+        if verdict["state"] == "verified" and verdict["evidence_key"] == "page_names_handle" and await _names_any_handle(client, username, url, site):
+            verdict = {**_verdict("unknown", "names_any_handle"), "final_url": ""}
+        row = _row(verdict, url)
         _cache_put(key, row)
     return {**row, "cached": False}
 

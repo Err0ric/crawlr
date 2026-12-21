@@ -167,9 +167,10 @@ def test_only_the_fixed_sources_are_asked_and_never_an_adult_site(monkeypatch):
                      "www.reddit.com", "www.threads.com", "www.tiktok.com", "x.com"]
     assert not any(is_adult_site(url=str(c.url)) for c in calls) and not any(is_adult_site(url=u) for u in pictures)
     assert "linkedin" not in " ".join(hosts)
-    # one request per source, plus the canaries of the two sites that showed a not-found page
+    # one request per source, plus the canaries of the two sites that showed a not-found page,
+    # plus the made-up handle asked of a site whose page read as found (once an hour per site)
     per_host = {h: sum(c.url.host == h for c in calls) for h in hosts}
-    assert per_host == {"api.github.com": 1, "discord.com": 1, "public.api.bsky.app": 1, "www.facebook.com": 1, "www.instagram.com": 1,
+    assert per_host == {"api.github.com": 1, "discord.com": 1, "public.api.bsky.app": 1, "www.facebook.com": 1, "www.instagram.com": 2,
                         "www.reddit.com": 1, "www.threads.com": 1, "www.tiktok.com": 1, "x.com": 2}
     bsky = [c for c in calls if c.url.host == "public.api.bsky.app"][0]
     assert bsky.method == "GET" and bsky.url.params["actor"] == "samexample.bsky.social" and "authorization" not in bsky.headers
