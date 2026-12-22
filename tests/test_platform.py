@@ -543,6 +543,11 @@ def test_a_page_print_ignores_the_handle_and_small_differences():
     found = pc.page_print("torvalds", 200, "https://www.instagram.com/torvalds/", fx("instagram_found.html"))
     assert not pc.same_page(a, found)
     assert not pc.same_page(a, {**b, "status": 404}) and not pc.same_page(a, {**b, "path": "/accounts/login/"})
+    # pages that share only their first tags, or only their length, are two pages
+    assert not pc.same_page(a, {**b, "length": b["length"] * 20}) and not pc.same_page(a, {**b, "skeleton": "0" * 16})
+    # the handle's own letters do not count as a difference
+    rows = lambda h: pc.page_print(h, 200, f"https://x.com/{h}", f"<title>Example</title><p>{(h + ' ') * 40}</p>")
+    assert pc.same_page(rows("abc"), rows("abcdefghijklmno"))
     # an empty page is never "the same page", and nothing compares with a missing print
     empty = pc.page_print("x", 200, "https://x.com/x", "")
     assert not pc.same_page(empty, empty) and not pc.same_page(a, None) and not pc.same_page(None, None)
@@ -601,7 +606,7 @@ def test_a_site_that_names_any_handle_proves_nothing(monkeypatch):
         return httpx.Response(200, text=fx("instagram_found.html").replace("torvalds", handle))
     fake_sites(monkeypatch, respond)
     row = by_platform(asyncio.run(pc.run_platform_check("torvalds", only=("Instagram",))))["Instagram"]
-    assert row["state"] == "unknown" and row["found"] is None and "made-up one too" in row["evidence"]
+    assert row["state"] == "unknown" and row["found"] is None and "made-up one too" in row["evidence"] and row["echoes"] is True
     assert not any(k in row for k in ("bio", "links", "private")) and row["display_name"] == ""
 
 

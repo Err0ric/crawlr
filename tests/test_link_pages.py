@@ -184,3 +184,32 @@ def test_a_failing_archive_never_fails_the_answer(monkeypatch):
     assert lp.archived_copy is boom
     row = asyncio.run(lp.run_link_pages([LT]))["pages"][0]
     assert row["state"] == "blocked" and "archive" not in row
+
+
+def test_the_whole_call_ends_by_its_deadline_and_the_live_answers_stand(monkeypatch):
+    import time
+    world(monkeypatch, {"beacons.ai/": page(403, "")})
+    started = []
+
+    async def slow(src, handle):
+        started.append(handle)
+        await asyncio.sleep(30)
+    monkeypatch.setattr(lp, "archived_copy", slow)
+    monkeypatch.setattr(lp, "DEADLINE", 0.3)
+    t = time.monotonic()
+    rows = asyncio.run(lp.run_link_pages([f"https://beacons.ai/sam{i}" for i in range(4)]))["pages"]
+    assert time.monotonic() - t < 5 and len(started) == lp.ARCHIVE_AT_ONCE
+    assert [(r["handle"], r["state"]) for r in rows] == [(f"sam{i}", "blocked") for i in range(4)] and not any("archive" in r for r in rows)
+
+
+def test_a_short_link_both_copies_list_is_not_a_link_taken_off_the_page(monkeypatch):
+    world(monkeypatch, {"linktr.ee/samexample": page(403, "")})
+    body = fx("linktree_found.html").replace("https://sam.example.org/blog", "https://bit.ly/blog")
+    assert "https://bit.ly/blog" in body
+    archive(monkeypatch, {LT: ["20240102030405", "20260607080910"]}, {"20260607080910": (200, body), "20240102030405": (200, body)})
+
+    async def leads(client, links):
+        return {"https://bit.ly/blog": "https://sam.example.org/blog"}
+    monkeypatch.setattr(lp.linkinbio.short_links, "expand", leads)
+    copy = asyncio.run(lp.run_link_pages([LT]))["pages"][0]["archive"]
+    assert "https://sam.example.org/blog" in copy["profile"]["links"] and "earlier" not in copy

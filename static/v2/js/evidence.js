@@ -521,9 +521,11 @@ export function collectProfiles(collected, target, type = inferType(collected, t
     // Reddit's record carries more than a name: a bio, the day the account was made, karma and a picture.
     const bio = cleanBio(r.bio, false);
     const p = put(r.platform, "Platform check", { url: r.url, name: r.display_name, evidence: r.evidence, bio, created: r.created, karma: r.karma, image: r.avatar_url, note: r.note === "suspended" ? "suspended" : "", siteNote: r.private === true ? "private" : "", links: Array.isArray(r.links) ? r.links.slice(0, 6).map(safeLink).filter((u) => u && !adultHost(u)) : [] });
-    nameFact(p, "Name", r.display_name, r.platform, r.url);
-    fact(p, "Bio", bio.slice(0, 160), r.platform, r.url);
-    fact(p, "Active since", /^\d{4}-\d{2}-\d{2}/.test(String(r.created || "")) ? String(r.created).slice(0, 10) : "", r.platform, r.url);
+    // A fact from a reading kept from an earlier run says so where its source is named.
+    const from = r.now_state && Number(r.earlier_at) > 0 ? `${r.platform} (read ${new Date(Number(r.earlier_at)).toISOString().slice(0, 10)})` : r.platform;
+    nameFact(p, "Name", r.display_name, from, r.url);
+    fact(p, "Bio", bio.slice(0, 160), from, r.url);
+    fact(p, "Active since", /^\d{4}-\d{2}-\d{2}/.test(String(r.created || "")) ? String(r.created).slice(0, 10) : "", from, r.url);
     for (const u of urlsIn(bio)) lead(p, "url", u, `${r.platform} bio`);
     // The links under the bio (Instagram, Threads, TikTok). A private account shows them too.
     for (const u of Array.isArray(r.links) ? r.links.slice(0, 6).map(safeLink).filter(Boolean) : []) if (!adultHost(u)) lead(p, "url", u, `${r.platform} bio link`);
@@ -677,7 +679,8 @@ export function buildEvidence(collected, target, typeArg) {
   // said on the row. Its "blocked" and "could not tell" rows get the hint to look by hand.
   const pcGone = new Set(pcRows.filter((r) => !PC_OWN.has(canonSite(r.platform)) && r.state === "not_found").map((r) => canonSite(r.platform)));
   const pcShut = new Set(pcRows.filter((r) => r.state === "blocked" || r.state === "unknown").map((r) => `acct:${canonSite(r.platform)}`));
-  const pcAgain = new Map(pcRows.filter((r) => r.state === "blocked" || r.state === "unknown" || (r.state === "found" && r.now_state)).map((r) => [`acct:${canonSite(r.platform)}`, String(r.platform).slice(0, 60)]));
+  // "Try again" is offered only for a site the check asks (asked: false is one it never does).
+  const pcAgain = new Map(pcRows.filter((r) => r.asked !== false && (r.state === "blocked" || r.state === "unknown" || (r.state === "found" && r.now_state))).map((r) => [`acct:${canonSite(r.platform)}`, String(r.platform).slice(0, 60)]));
   const pcEarlier = new Map(pcRows.filter((r) => r.state === "found" && r.now_state && Number(r.earlier_at) > 0).map((r) => [`acct:${canonSite(r.platform)}`, { day: new Date(Number(r.earlier_at)).toISOString().slice(0, 10), now: r.now_state === "blocked" ? "blocked" : "unknown" }]));
   const cited = [];
   // --- profile sources: the site's own record was read -----------------------------------
@@ -1030,8 +1033,9 @@ export function buildEvidence(collected, target, typeArg) {
 
   // --- adult and dating sites: their own group, from the unfiltered case -----------------
   // A linked account is "corroborated" only when the page that lists it is one this case ties to
-  // the person: a profile (or link page) of the primary identity, or one joined to it by a link.
-  const tiedPages = new Set(person ? profiles.filter((p) => { const r = rel.get(p.id); return r && (r.inPrimary || r.tier === "linked"); }).map((p) => linkParts(p.url)?.key).filter(Boolean) : []);
+  // the person: the record the primary identity rests on, or a profile (or link page) joined to it
+  // by a strong signal. A name that fits is not enough: many people share one.
+  const tiedPages = new Set(person ? profiles.filter((p) => { const r = rel.get(p.id); return r && (r.tier === "linked" || (r.inPrimary && (p.id === primary.anchorId || primary.strongIds.includes(p.id)))); }).map((p) => linkParts(p.url)?.key).filter(Boolean) : []);
   for (const r of adultRows(collected, target, type, { tied: (u) => tiedPages.has(linkParts(u)?.key) })) items.push(r);
 
   // --- leads --------------------------------------------------------------------------

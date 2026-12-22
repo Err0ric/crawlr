@@ -575,7 +575,7 @@ export function adultRows(collected, target, type = "username", ctx = {}) {
 //
 // The rules, in one place:
 //   - A lead is "corroborated" only when a page the case already ties to the person lists the
-//     account: a link page or a profile of the primary identity. A hub page under the same handle
+//     account: a link page or a profile a strong signal joins to the primary identity. A hub page under the same handle
 //     that nothing ties to the person is an "unverified lead". A search result is never either:
 //     it is "a search result only".
 //   - An account under another name than the handle is kept as it is found, with the page that
@@ -626,16 +626,17 @@ export const creatorsInText = (text) => uniqCreators((typeof text === "string" ?
 const nameAllowed = (slug) => rulesReady() && !handleToken(slug);
 
 // What the bios and link lists this case already holds point to. No request: the text was
-// fetched by the ordinary sources. [{ site, slug, url, from: [where], pages: [profile address] }]
+// fetched by the ordinary sources. [{ site, slug, url, from: [where], pages: [profile address], refs: [{ where, page }] }]
 export function adultFunnels(collected) {
   const c = isObj(collected) ? stripGuard(collected) : {}, found = new Map();
   const put = (acct, where, page) => {
     if (!acct || !nameAllowed(acct.slug)) return;
     const k = `${acct.site}/${acct.slug}`;
-    if (!found.has(k)) found.set(k, { ...acct, from: [], pages: [] });
+    if (!found.has(k)) found.set(k, { ...acct, from: [], pages: [], refs: [] });
     const f = found.get(k);
     if (!f.from.includes(where) && f.from.length < 4) f.from.push(where);
     if (typeof page === "string" && page && !f.pages.includes(page) && f.pages.length < 4) f.pages.push(page);
+    if (!f.refs.some((x) => x.where === where && x.page === page)) f.refs.push({ where, page });
   };
   const read = (text, links, where, page) => {
     for (const a of creatorsInText(text)) put(a, where, page);
@@ -659,6 +660,8 @@ export function adultFunnels(collected) {
 // The answers of the three lookups, as a case keeps them (collected.adultLeads). Everything is
 // rebuilt from the account names: an address in a stored answer is never used.
 const HUB_STATES = ["found", "not_found", "blocked", "unknown"];
+// A hub's page among the search results: { hub, slug, url }, the address rebuilt from the two.
+const cleanHubPage = (x) => { const i = isObj(x) ? HUB_PAGE_NAMES.indexOf(x.hub) : -1, slug = i < 0 ? "" : slugOf(x.slug); return slug && nameAllowed(slug) ? { hub: x.hub, slug, url: `https://${ADULT_HUB_HOSTS[i]}/${slug}` } : null; };
 const cleanCreator = (x) => { const a = isObj(x) && CREATOR_NAMES.includes(x.site) ? creatorAccount(typeof x.url === "string" ? x.url : "") : null; return a && a.site === x.site && a.slug === String(x.slug ?? "").toLowerCase() ? a : null; };
 const lookupFailed = (raw) => ({ state: "failed", error: str(raw.error, 200) || "The lookup failed.", error_code: str(raw.error_code, 40) || "request_failed" });
 const stamp = (raw) => (Number.isFinite(raw.asked_at) && raw.asked_at > 0 ? { asked_at: raw.asked_at } : {});
@@ -680,7 +683,7 @@ export function readAdultLeads(raw) {
   const search = raw.search;
   if (isObj(search)) {
     if (failed(search) || search.state === "failed") out.search = { ...lookupFailed(search), auth: search.error_code === "auth", results: [], ...stamp(search) };
-    else if (search.state === "ok" || search.state === "none") { const results = uniqCreators((Array.isArray(search.results) ? search.results : []).map(cleanCreator)); out.search = { state: results.length ? "ok" : "none", results, ...stamp(search) }; }
+    else if (search.state === "ok" || search.state === "none") { const results = uniqCreators((Array.isArray(search.results) ? search.results : []).map(cleanCreator)); const pages = (Array.isArray(search.hubs) ? search.hubs : Array.isArray(search.results) ? search.results : []).slice(0, 40).map(cleanHubPage).filter(Boolean); out.search = { state: results.length || pages.length ? "ok" : "none", results, ...(pages.length ? { hubs: pages } : {}), ...stamp(search) }; }
   }
   if (isObj(raw.archives)) {
     const archives = {};
@@ -696,7 +699,7 @@ export function readAdultLeads(raw) {
 }
 // Searches to copy into a search engine: text, never a link, so the handle is in no address.
 // Creator search engines are not searched and not suggested.
-export const ADULT_HUB_HOSTS = ["allmylinks.com", "hoo.be", "direct.me"];
+export const ADULT_HUB_HOSTS = ["allmylinks.com", "hoo.be", "direct.me"], HUB_PAGE_NAMES = ["AllMyLinks", "hoo.be", "Direct.me"];
 export function adultDorks(handle) {
   const v = handleOf(handle).replace(/["“”]/g, "");
   if (!HANDLE_OK.test(v) || minorGuard(v).blocked) return [];
@@ -715,7 +718,7 @@ export function adultLeadRows(collected, target, ctx = {}) {
   const tied = (u) => { try { return typeof ctx.tied === "function" && !!PAGE_KEY(u) && ctx.tied(u) === true; } catch { return false; } };
   const acc = new Map();
   const put = (a, how) => { if (!a || !nameAllowed(a.slug)) return; const k = `${a.site}/${a.slug}`; if (!acc.has(k)) acc.set(k, { ...a, own: [], hub: [], search: false }); const e = acc.get(k); if (how.own && !e.own.includes(how.own)) e.own.push(how.own); if (how.hub && !e.hub.includes(how.hub)) e.hub.push(how.hub); if (how.search) e.search = true; };
-  for (const f of adultFunnels(collected)) { const own = f.pages.some(tied); for (const w of f.from) put(f, own ? { own: w } : { hub: w }); }
+  for (const f of adultFunnels(collected)) for (const x of f.refs) put(f, tied(x.page) ? { own: x.where } : { hub: x.where });     // each page on its own standing
   for (const hb of leads.hubs?.hubs || []) for (const a of hb.creators) put(a, tied(hb.url) ? { own: `the ${hb.hub} page` } : { hub: hb.same_handle ? `the ${hb.hub} page under this handle` : `a ${hb.hub} page the case found` });
   for (const a of leads.search?.results || []) put(a, { search: true });
   const rows = [];
@@ -743,7 +746,7 @@ export function adultLeadsView(collected, target, { hasKey = false, busy = {}, p
   const searchText = !hasKey ? "The web search needs your own Brave Search key (Settings). The key is used for the one request and is not stored on the server."
     : !s ? "One Brave Search request with your key: this handle on the creator sites and link hubs. Only result addresses are read. A result is never proof."
       : s.state === "failed" ? (s.auth ? "Brave Search rejected the key." : "The search could not be made. That is unknown, not \"no results\".")
-        : s.state === "none" ? "The search returned no account on those sites." : `${s.results.length === 1 ? "1 account" : `${s.results.length} accounts`} named by search results. A search result is a lead to check, never proof.`;
+        : s.state === "none" ? "The search returned no account on those sites." : `${s.results.length ? `${s.results.length === 1 ? "1 account" : `${s.results.length} accounts`} named by search results.` : "No creator account in the results."} A search result is a lead to check, never proof.${s.hubs ? ` The results list ${s.hubs.length === 1 ? "1 link hub page" : `${s.hubs.length} link hub pages`}, not read by this search: ${s.hubs.slice(0, 3).map((x) => `${x.hub}, ${x.slug}`).join("; ")}.` : ""}`;
   return { notice: ADULT_LEADS_NOTICE, hubs: { text: hubText, can: !h || h.state === "failed", busy: busy.hubs === true, retry: !!h }, search: { text: searchText, can: hasKey && (!s || s.state === "failed"), busy: busy.search === true, retry: !!s }, dorks: adultDorks(target) };
 }
 

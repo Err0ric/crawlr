@@ -149,6 +149,58 @@ def test_a_linked_account_whose_name_states_an_age_under_18_refuses_the_whole_an
     assert "sam_16yo" not in json.dumps(out) and "16" not in body["reason"].replace("under 18", "")
 
 
+def hub_page(body="", head="<title>Sam (@samexample) | AllMyLinks</title>"):
+    return ('<!doctype html><html><head>' + head + '<link href="https://allmylinks.com/samexample" rel="canonical"></head><body><h1>Sam</h1>'
+            + body + '<a href="https://onlyfans.com/samexample">link</a><footer><a href="/terms">Terms</a> <a href="/coaching">Coaching for creators</a></footer></body></html>')
+
+
+LONG = "<p>" + "Prints, stickers and commissions. " * 300 + "</p>"
+
+
+@pytest.mark.parametrize("page", [
+    hub_page("<div>17 | he/him</div>"),
+    hub_page("<span>16f</span>"),
+    hub_page("<p>15, they/them</p><p>links below</p>"),
+    hub_page("<p>9th grade</p>"),                                     # a word elsewhere on the page does not excuse it
+    hub_page("<p>i am <b>15</b> years old</p>"),                       # a statement that spans elements
+    hub_page(LONG + "<p>i'm 15 years old</p>"),                       # far down a long page
+    hub_page(head='<title>Sam</title><meta property="og:title" content="Sam, i\'m 15">'),
+    hub_page(head='<title>Sam</title><meta property="og:description" content="Prints"><meta name="description" content="i\'m 15 years old">'),
+    hub_page('<script type="application/json">{"profile": {"bio": "17 | he/him"}}</script>'),
+])
+def test_the_guard_reads_a_page_as_it_is_laid_out_and_all_of_it(net, page):
+    net.on("allmylinks.com", html(page))
+    out = hubs()
+    assert al.refusal_of(out) and al.refusal_of(out)[0] == 400 and "onlyfans" not in json.dumps(out)
+
+
+@pytest.mark.parametrize("body", [
+    "<p>Illustrator, 24. Prints and stickers.</p>", "<p>Mum of two, 15 years of experience</p>", LONG,
+    '<script type="application/json">{"theme": {"variant": "minor", "size": "16f"}, "bio": "Illustrator"}</script>',
+])
+def test_an_ordinary_page_is_still_read(net, body):
+    net.on("allmylinks.com", html(hub_page(body)))
+    assert by_hub(hubs())["AllMyLinks"]["creators"] == [{"site": "OnlyFans", "slug": "samexample", "url": "https://onlyfans.com/samexample"}]
+
+
+def test_a_refusal_met_during_the_pass_stays_for_the_handle(net):
+    net.on("allmylinks.com", html(PAGE.replace("sam_after_dark", "sam_16yo")))
+    assert al.refusal_of(hubs())[0] == 400
+    before = len(net.calls)
+    for lookup in (lambda: hubs(), lambda: asyncio.run(al.run_promo_search("samexample", KEY)), lambda: archive()):
+        status, body = al.refusal_of(lookup())
+        assert status == 400 and body["reason"] == adult_guard.FOUND_REASONS["name"] and "sam_16yo" not in json.dumps(body)
+    # an ordinary source that answers later does not lift it, and another handle is not touched
+    profile_record.note("samexample", "maigret", {"results": []})
+    assert adult_guard.gate("samexample")[0] == 400 and len(net.calls) == before and adult_guard.gate("river_stone") is None
+
+
+def test_a_link_page_whose_own_name_fails_the_handle_check_is_never_asked_for(net):
+    net.on("linktr.ee", html('<a href="https://onlyfans.com/someone">x</a>'))
+    out = hubs(pages=["https://linktr.ee/sam_15yo"])
+    assert al.refusal_of(out)[0] == 400 and net.calls == [] and "sam_15yo" not in json.dumps(out)
+
+
 LOOKUPS = [
     lambda u: al.run_hub_leads(u, ["https://linktr.ee/samexample"]),
     lambda u: al.run_promo_search(u, KEY),
@@ -252,7 +304,10 @@ def test_archive_states(net):
     net.on("web.archive.org", wayback(copy=ARCHIVED.replace("Illustrator.", "15 years old, 10th grade.")))
     out = archive()
     assert al.refusal_of(out)[0] == 400 and "title" not in out
+    # and the refusal stays: nothing more is asked for this handle
     before = len(net.calls)
+    assert al.refusal_of(archive())[0] == 400 and len(net.calls) == before
+    profile_record.clear()
     assert archive(site="Pornhub")["state"] == "failed" and archive(slug="a")["state"] == "failed" and len(net.calls) == before
     assert al.refusal_of(archive(slug="sam_15yo"))[0] == 400 and len(net.calls) == before
 
@@ -269,6 +324,10 @@ def test_endpoints_pass_a_refusal_on_as_the_guards_own_answer(net, monkeypatch):
     assert c.post("/api/recon/adult-hubs", json={"username": "samexample", "pages": ["x"] * 13}).status_code == 422
     assert c.post("/api/recon/adult-promo-search", json={"username": "samexample"}).status_code == 422                       # no key, no search
     assert c.post("/api/recon/adult-promo-search", json={"username": "samexample"}, headers={"X-Brave-Key": " "}).status_code == 401
+    # a refusal stays for this visitor and handle, so the rest of this test is another visit
+    r = c.post("/api/recon/adult-archive", json={"username": "samexample", "site": "OnlyFans", "slug": "samexample"})
+    assert r.status_code == 400 and r.json()["code"] == "minor_guard"
+    profile_record.clear()
     net.on("api.search.brave.com", lambda r: httpx.Response(200, text=BRAVE))
     r = c.post("/api/recon/adult-promo-search", json={"username": "samexample"}, headers={"X-Brave-Key": KEY})
     assert r.status_code == 200 and len(r.json()["results"]) == 4

@@ -612,6 +612,23 @@ const OFF = (() => { const c = clone(C); delete c.adultMode; return c; })();   /
   ok(A.adultFunnels(young).map((f) => f.slug).join() === "sam_after_dark" && leadRows(young).every((r) => !/1[56]yo/.test(JSON.stringify(r))), "an account name that states an age under 18 is never listed, from a bio or from a lookup");
   ok(A.adultDorks("sam_15yo").length === 0 && A.adultDorks("").length === 0 && A.adultDorks("a b").length === 0, "no search is offered for a handle the guard refuses, or for one that is not a handle");
 
+  // each listing page stands on its own, and a name alone ties nothing
+  const GH = { found: true, username: H, profile_url: `https://github.com/${H}`, name: "Alice Stone", bio: "dev" };
+  const caseOf = (o) => buildEvidence({ adultMode: true, ...o }, H, "username").items.filter((i) => i.adult?.lead);
+  const LT = { source: "linktree", site: "Linktree", handle: H, url: `https://linktr.ee/${H}`, state: "found", display_name: "Alice", bio: "links", links: ["https://example.net/a"], accounts: [] };
+  const HUBS = { hubs: { state: "ok", hubs: [{ hub: "Linktree", url: LT.url, state: "found", same_handle: true, creators: [{ site: "OnlyFans", slug: "abcde", url: "https://onlyfans.com/abcde" }] }] } };
+  const byName = caseOf({ github: GH, profiles: { profiles: [LT], sources: {} }, adultLeads: HUBS }), byLink = caseOf({ github: { ...GH, blog: LT.url }, profiles: { profiles: [LT], sources: {} }, adultLeads: HUBS });
+  ok(byName.length === 1 && !byName[0].adult.lead.corroborated && /unverified lead/.test(byName[0].meta), "a link page joined to the person by a first name alone does not corroborate");
+  ok(byLink.length === 1 && byLink[0].adult.lead.corroborated, "the same page, linked from the person's own GitHub profile, does");
+  const two = caseOf({ github: { ...GH, bio: "onlyfans.com/abcde" }, platformCheck: { results: [{ platform: "Reddit", url: `https://www.reddit.com/user/${H}`, state: "found", display_name: "Bob Marsh", bio: "see onlyfans.com/abcde" }] } });
+  ok(two.length === 1 && /corroborated lead: the GitHub profile lists it,/.test(two[0].meta) && !/Reddit/.test(two[0].meta), "a page of a different person is not named among the pages the case ties to this one");
+  // a search that found only a hub's page
+  const onlyHub = { adultMode: true, adultLeads: { search: { state: "ok", results: [{ hub: "AllMyLinks", slug: H, url: `https://evil.example/${H}`, same_handle: true }, { hub: "Evil", slug: H }, { hub: "hoo.be", slug: "sam_15yo" }] } } };
+  const once = A.readAdultLeads(onlyHub.adultLeads), again = A.readAdultLeads(once);
+  ok(once.search.state === "ok" && JSON.stringify(once.search.hubs) === JSON.stringify([{ hub: "AllMyLinks", slug: H, url: `https://allmylinks.com/${H}` }]) && JSON.stringify(again) === JSON.stringify(once), "a hub page in the search results is kept, with an address rebuilt here, and survives saving");
+  const hv = A.adultLeadsView(onlyHub, H, { hasKey: true }).search.text;
+  ok(/^No creator account in the results\./.test(hv) && /1 link hub page, not read by this search: AllMyLinks, samexample\./.test(hv) && /returned no account/.test(A.adultLeadsView({ adultLeads: { search: { state: "none", results: [] } } }, H, { hasKey: true }).search.text), "a search that found only a hub page says so, and is not told as nothing found");
+
   // searches to copy, and the tools box
   const dk = A.adultDorks("@samexample");
   ok(dk.map((d) => d.id).join() === "creators,hubs,promos" && dk[0].query === '"samexample" (site:onlyfans.com OR site:fansly.com OR site:loyalfans.com OR site:justfor.fans OR site:manyvids.com)' && dk[1].query === '"samexample" (site:allmylinks.com OR site:hoo.be OR site:direct.me)' && dk.every((d) => !/https?:/.test(d.query)), "the searches to copy name the creator sites and the hubs, and are text, never an address");

@@ -11,8 +11,9 @@ Everything here is part of the adult pass:
   - core.adult_guard.gate runs first in every function (and in the router before that). No
     parameter turns it off.
   - Text met on the way goes through the guard again before anything is returned: the page of
-    a hub (found_text_block), the name of every linked account (found_name_block), the title
-    and description of an archived profile. One hit refuses the whole answer.
+    a hub or an archived profile (guard_entries, found_text_block) and the name of every link
+    page and linked account (found_name_block). One hit refuses the whole answer, and every
+    later adult pass for the handle while its record lasts.
   - Text only. No image, thumbnail or media address is fetched, kept or returned, and every
     answer passes adult_guard.strip_media.
   - Only on a click, one handle at a time. Nothing here runs with the ordinary sources.
@@ -73,7 +74,9 @@ log = get_logger(__name__)
 TIMEOUT = 10.0
 MAX_BODY = 600_000
 MAX_PAGES = 4
-TEXT_MAX = 6000
+CHUNK = 3500               # characters the guard is given at once: under the rules file's own limit
+OVERLAP = 200
+MAX_LINES = 1500           # lines of a page the guard also reads each on its own
 CONCURRENCY = 3
 
 HANDLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$")
@@ -93,6 +96,9 @@ _META = re.compile(r"<meta\s[^>]*>", re.I)
 _ATTR = re.compile(r"""([a-zA-Z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 _DROP = re.compile(r"<(script|style|noscript|svg|template)\b[^>]*>.*?</\1\s*>", re.I | re.S)
 _TAG = re.compile(r"<[^>]{0,2000}>")
+# Tags that end a line on the page. The guard's rules read a line break as the end of a statement.
+_BREAK = re.compile(r"</?(?:a|address|article|aside|blockquote|br|button|dd|div|dl|dt|figcaption|footer|form|h[1-6]|header|hr|li|main|nav|ol|option|p|section|span|table|td|th|title|tr|ul)\b[^>]{0,2000}>", re.I)
+_WORDS_META = ("og:title", "twitter:title", "og:description", "twitter:description", "description")
 _CHALLENGE = ("_cf_chl_opt", "cf-browser-verification", "challenges.cloudflare.com/turnstile", "captcha-delivery.com", "px-captcha")
 
 
@@ -132,10 +138,32 @@ def meta_fields(page: str) -> dict:
     return out
 
 
-def page_text(page: str) -> str:
-    """What a page says in words, for the guard: no markup, no script, capped."""
-    flat = _TAG.sub(" ", _DROP.sub(" ", page[:400_000]))
-    return re.sub(r"\s+", " ", unescape(flat)).strip()[:TEXT_MAX]
+def page_lines(page: str) -> list[str]:
+    """What a page says in words, line by line as it is laid out: no markup and no script."""
+    text = unescape(_TAG.sub(" ", _BREAK.sub("\n", _DROP.sub(" ", page[:MAX_BODY]))))
+    return [x for x in (re.sub(r"\s+", " ", line).strip() for line in text.split("\n")) if x]
+
+
+def _meta_words(page: str) -> list[str]:
+    """Every title and description a page states about itself, not only the first."""
+    out = [unescape(t) for t in _TITLE.findall(page)]
+    for tag in _META.findall(page):
+        attrs = {(k or "").lower(): (a if a else b) for k, a, b in _ATTR.findall(tag)}
+        if (attrs.get("property") or attrs.get("name") or "").lower() in _WORDS_META:
+            out.append(unescape(attrs.get("content") or ""))
+    return [x for x in dict.fromkeys(re.sub(r"\s+", " ", t).strip() for t in out) if x]
+
+
+def guard_entries(source: str, page: str) -> list[dict]:
+    """Everything a page says, as the entries the guard scans. The text is given as the page lays
+    it out, run together (a statement can span elements) and line by line (a word elsewhere on
+    the page must not excuse one). No part is left out: it is cut to the size the rules read."""
+    data = [x for text in linkinbio.page_data_texts(page) for x in page_lines(text)]
+    metas, lines = _meta_words(page), list(dict.fromkeys([*page_lines(page), *data]))
+    flat, laid = " ".join(lines), "\n".join(lines)
+    texts = [t[i:i + CHUNK] for t in (flat, laid) for i in range(0, len(t), CHUNK - OVERLAP)]
+    entry = {"source": source, "url": "", "name": "", "bio": "", "text": ""}
+    return [*({**entry, "name": t, "bio": t} for t in metas), *({**entry, "text": t} for t in dict.fromkeys([*texts, *lines[:MAX_LINES]]))]
 
 
 def linked_creators(page: str) -> list[dict]:
@@ -157,26 +185,24 @@ def _row(name: str, url: str, state: str, **more) -> dict:
     return {"hub": name, "url": url, "state": state, "creators": [], **more}
 
 
-async def _read(client: httpx.AsyncClient, name: str, host: str, handle: str, url: str, gone=(404,), gone_location: str = "", must_name: bool = True) -> tuple[dict, str]:
-    """(row, page text for the guard). The row's state is found, not_found, blocked or unknown."""
+async def _read(client: httpx.AsyncClient, name: str, host: str, handle: str, url: str, gone=(404,), gone_location: str = "", must_name: bool = True) -> tuple[dict, list[dict]]:
+    """(row, what the page says, for the guard). The row's state is found, not_found, blocked or unknown."""
     try:
         got = await pinned.get(client, url, max_bytes=MAX_BODY, read_statuses=(200,), deadline=TIMEOUT, headers={"Accept": "text/html"})
     except Exception as e:  # noqa: BLE001 - every failure becomes a state with a code
-        return _row(name, url, "unknown", **error_fields(code=classify(e), detail=type(e).__name__)), ""
+        return _row(name, url, "unknown", **error_fields(code=classify(e), detail=type(e).__name__)), []
     if got.status in gone or (gone_location and got.status in (301, 302) and urlsplit(got.location).path == gone_location):
-        return _row(name, url, "not_found"), ""
+        return _row(name, url, "not_found"), []
     if got.status in (401, 403, 429):
-        return _row(name, url, "blocked"), ""
+        return _row(name, url, "blocked"), []
     if got.status != 200:
-        return _row(name, url, "unknown"), ""
+        return _row(name, url, "unknown"), []
     page = got.body.decode("utf-8", "replace")
     if any(mark in page for mark in _CHALLENGE):
-        return _row(name, url, "blocked"), ""
+        return _row(name, url, "blocked"), []
     if must_name and not _names_itself(page, host, handle):
-        return _row(name, url, "unknown"), ""
-    fields = meta_fields(page)
-    text = " ".join(x for x in (fields.get("title", ""), fields.get("og:description", "") or fields.get("description", ""), page_text(page)) if x)
-    return {**_row(name, url, "found"), "creators": linked_creators(page)}, text
+        return _row(name, url, "unknown"), []
+    return {**_row(name, url, "found"), "creators": linked_creators(page)}, await asyncio.to_thread(guard_entries, name, page)
 
 
 async def run_hub_leads(username: str, pages: list[str] | None = None) -> dict:
@@ -195,6 +221,10 @@ async def run_hub_leads(username: str, pages: list[str] | None = None) -> dict:
         if not found or len(seen) >= MAX_PAGES:
             continue
         src, handle = found
+        # The name a page goes by is checked before any page is asked for.
+        named = adult_guard.found_name_block(username, handle, src.SITE)
+        if named:
+            return _refused(username, named)
         url = link_pages.page_address(src, handle)
         if url in seen:
             continue
@@ -207,20 +237,20 @@ async def run_hub_leads(username: str, pages: list[str] | None = None) -> dict:
     async def one(client, job):
         name, host, handle, url, gone, gone_location, must_name, same = job
         async with sem:
-            row, text = await _read(client, name, host, handle, url, gone, gone_location, must_name)
-        return {**row, "same_handle": same}, text
+            row, said = await _read(client, name, host, handle, url, gone, gone_location, must_name)
+        return {**row, "same_handle": same}, said
 
     async with _client() as client:
         read = await asyncio.gather(*(one(client, job) for job in jobs))
     # The guard, again, over what was just read: the words of every page, then every account name.
-    entries = [{"source": row["hub"], "url": "", "name": "", "bio": "", "text": text} for row, text in read if text]
-    block = adult_guard.found_text_block(username, entries) if entries else None
-    for row, _text in read:
+    entries = [entry for _row_read, said in read for entry in said]
+    block = await asyncio.to_thread(adult_guard.found_text_block, username, entries) if entries else None
+    for row, _said in read:
         for c in row["creators"]:
-            block = block or adult_guard.found_name_block(c["slug"], row["hub"])
+            block = block or adult_guard.found_name_block(username, c["slug"], row["hub"])
     if block:
         return _refused(username, block)
-    hubs = [row for row, _text in read]
+    hubs = [row for row, _said in read]
     log.info("adult hub leads", extra={"hubs": len(hubs), "found": sum(1 for h in hubs if h["state"] == "found"), "accounts": sum(len(h["creators"]) for h in hubs)})
     return adult_guard.strip_media({"username": username, "state": "ok", "hubs": hubs, "unread": list(UNREAD_HUBS), "requests": len(jobs)})
 
@@ -291,7 +321,7 @@ async def run_promo_search(username: str, key: str) -> dict:
     except ValueError:
         return {**out, "state": "failed", **error_fields(code="bad_response", detail="not JSON")}
     for row in rows:
-        block = adult_guard.found_name_block(row["slug"], web_search.SOURCE)
+        block = adult_guard.found_name_block(username, row["slug"], web_search.SOURCE)
         if block:
             return _refused(username, block)
     return adult_guard.strip_media({**out, "state": "ok" if rows else "none", "results": rows})
@@ -327,7 +357,7 @@ async def run_profile_archive(username: str, site: str, slug: str) -> dict:
     """{username, site, slug, state: "ok"|"none"|"failed"|"refused", captures, first, last,
     title, description}. Dates and two lines of plain text. Never an image, and never a link
     into the archived page."""
-    refused = adult_guard.gate(username) or adult_guard.found_name_block(slug, site)
+    refused = adult_guard.gate(username) or adult_guard.found_name_block(username, slug, site)
     if refused:
         return _refused(username, refused)
     name = slug.lower()
@@ -344,9 +374,12 @@ async def run_profile_archive(username: str, site: str, slug: str) -> dict:
         out.update(captures=len(rows), first=profile_archive.iso(rows[0][0]), last=profile_archive.iso(rows[-1][0]))
         copy = await archive_diff._fetch(client, f"https://{address}", rows[-1][0])
     if copy.get("state") == "ok":
-        fields = meta_fields(copy["body"].decode("utf-8", "replace"))
+        page = copy["body"].decode("utf-8", "replace")
+        fields = meta_fields(page)
         title, about = fields.get("og:title") or fields.get("title", ""), fields.get("og:description") or fields.get("description", "")
-        block = adult_guard.found_text_block(username, [{"source": f"{site} (archived copy)", "url": "", "name": title, "bio": about, "text": ""}])
+        # The whole copy is checked, not only the two lines that are shown.
+        entries = await asyncio.to_thread(guard_entries, f"{site} (archived copy)", page)
+        block = await asyncio.to_thread(adult_guard.found_text_block, username, entries) if entries else None
         if block:
             return _refused(username, block)
         # Plain prose only: a line that carries markup, a link or a media address is dropped whole.

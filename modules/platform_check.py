@@ -304,6 +304,8 @@ def page_print(username: str, status: int, final_url: str, body: str) -> dict:
     fields = page_fields(status, final_url, body)
     mask = re.compile(re.escape(username), re.I) if username else None
     wipe = (lambda v: mask.sub("{u}", v)) if mask else (lambda v: v)
+    # The handle's own letters are left out of the length: a long handle makes the same page longer.
+    own = len(mask.findall(body or "")) * len(username) if mask and len(username) >= 3 else 0
     tags = ",".join(t.lower() for t in _TAG.findall(body or "")[:PRINT_TAGS])
     return {
         "status": int(status),
@@ -311,18 +313,20 @@ def page_print(username: str, status: int, final_url: str, body: str) -> dict:
         "canonical": wipe(fields["canonical"] or fields["og:url"])[:300],
         "path": wipe(re.sub(r"^https?://[^/]+", "", final_url or ""))[:300],
         "skeleton": hashlib.sha1(tags.encode()).hexdigest()[:16],
-        "length": len(body or ""),
+        "length": len(body or "") - own,
     }
 
 
 def same_page(a: dict | None, b: dict | None) -> bool:
-    """Are two fingerprints one page? An empty page is never "the same page" as anything."""
+    """Are two fingerprints one page? Both the skeleton and the length have to agree: a page
+    built by script can share either with another page. An empty page is never "the same page"
+    as anything."""
     if not a or not b or not a["length"] or not b["length"]:
         return False
     if (a["status"], a["title"], a["canonical"], a["path"]) != (b["status"], b["title"], b["canonical"], b["path"]):
         return False
     close = abs(a["length"] - b["length"]) <= PRINT_LENGTH_SLACK * max(a["length"], b["length"])
-    return a["skeleton"] == b["skeleton"] or close
+    return a["skeleton"] == b["skeleton"] and close
 
 
 def _first(rules: list, fields: dict, username: str):
@@ -513,6 +517,8 @@ def _row(rule: dict, username: str, verdict: dict) -> dict:
     }
     if verdict.get("error_code"):
         row["error_code"] = verdict["error_code"]
+    if verdict.get("echoes"):
+        row["echoes"] = True          # "found" proves nothing on this site, on this run or an earlier one
     if state == "found":
         for k in ("bio", "links", "private"):
             if verdict.get(k):
@@ -827,7 +833,7 @@ async def _controlled(client: httpx.AsyncClient, rule: dict, username: str, verd
         return verdict
     if verdict["state"] == "found":
         if control["echoes"]:
-            return {"state": "unknown", "display_name": "",
+            return {"state": "unknown", "display_name": "", "echoes": True,
                     "evidence": f"{name} names any handle it is asked about, a made-up one too, so its page proves nothing"}
         return verdict
     if not same_page(verdict.get("_print"), control["print"]):
