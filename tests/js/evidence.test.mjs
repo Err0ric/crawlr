@@ -529,7 +529,9 @@ for (const [name, d] of [["old shape", hs.eicarOld], ["new shape", hs.eicarNew]]
   ] };
   const ev = buildEvidence({ sherlock, platformCheck: pc }, H, "username");
   const r = (k) => ev.items.find((i) => i.key === k);
-  ok(r("acct:instagram") && r("acct:instagram").tier === "unverified" && /says there is no such account, so this report is probably wrong/.test(r("acct:instagram").meta), "a tool's report of a site whose own page says no such account stays unverified and says so");
+  ok(r("acct:instagram") && r("acct:instagram").tier === "unverified" && /this page is not available\. It can say that for a restricted or hidden account too/.test(r("acct:instagram").meta) && !/probably wrong/.test(r("acct:instagram").meta), "a tool's report of a page the site calls unavailable stays unverified, with what the site said and that it can mean a hidden account");
+  const goneTk = buildEvidence({ sherlock, platformCheck: { results: [{ platform: "TikTok", url: `https://www.tiktok.com/@${H}`, state: "not_found", evidence: "x" }] } }, H, "username").items.find((i) => i.key === "acct:tiktok");
+  ok(goneTk && goneTk.tier === "unverified" && /says there is no such account, so this report is probably wrong/.test(goneTk.meta), "a tool's report of a site whose own page says no such account stays unverified and says so");
   ok(r("acct:tiktok").tier === "unverified" && /bot check/.test(r("acct:tiktok").meta) && /Open the link in a browser to check by hand/.test(r("acct:tiktok").hint || ""), "a bot check is blocked, never a negative, and the row says to look by hand");
   ok(r("acct:linkedin") && r("acct:linkedin").tier === "unverified" && /was not asked/.test(r("acct:linkedin").meta) && /check by hand/.test(r("acct:linkedin").hint || ""), "LinkedIn is listed as not asked, with the link to open");
   ok(r("acct:x") && !/probably wrong/.test(r("acct:x").meta) && !r("acct:x").hint?.includes("could not read"), "a site the platform check said nothing about is left as the tool reported it");

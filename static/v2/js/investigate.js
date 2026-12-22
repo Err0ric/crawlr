@@ -22,7 +22,7 @@ import { buildCaseFile } from "./casefile.js";
 import { readSimilar, readProbe, similarBase, probeStatus, readSweep, sweepFromAnswer, sweepList, similarTier, sweepStatus } from "./similar.js";
 import { readPick } from "./identity.js";
 import { readCasework, readSteps, setStep, extendTrail, trailView, selfAuditOn, setSelfAudit, CASEWORK_KEYS } from "./casework.js";
-import { carryEarlierReads, carrySource, linkHubPages, mergePlatformRetry, readProfileSources, readBlueskyHistory, readBlueskyHistories, blueskyHistoryView, BLUESKY_HISTORY_SOURCE, readLinkPages, linkHopAccounts, linkHopView, linkPageCandidates, linkPagesUnread, LINK_PAGES_MAX, linkPagesText, LINK_PAGES_SOURCE, readEmailAccounts, readDeep, readArchive, readArchives, archivable, archiveView, readCommitEmail, readCommitEmails, commitEmailsView, readPostActivity, readPostActivities, postActivityView, readArchiveDiff, readArchiveDiffs, archiveDiffView, COMMIT_EMAILS_SOURCE, POST_ACTIVITY_SOURCE, ARCHIVE_SOURCE, profileSourcesText, emailAccountsText, activityView, DEEP_READERS, PROFILE_SOURCE, PROFILE_SOURCE_DESC, EMAIL_ACCOUNTS_SOURCE, EMAIL_ACCOUNTS_DESC, ACTIVITY_SOURCE } from "./deep.js";
+import { carryEarlierReads, carrySource, markLastRead, ownRuns, linkHubPages, mergePlatformRetry, readProfileSources, readBlueskyHistory, readBlueskyHistories, blueskyHistoryView, BLUESKY_HISTORY_SOURCE, readLinkPages, linkHopAccounts, linkHopView, linkPageCandidates, linkPagesUnread, LINK_PAGES_MAX, linkPagesText, LINK_PAGES_SOURCE, readEmailAccounts, readDeep, readArchive, readArchives, archivable, archiveView, readCommitEmail, readCommitEmails, commitEmailsView, readPostActivity, readPostActivities, postActivityView, readArchiveDiff, readArchiveDiffs, archiveDiffView, COMMIT_EMAILS_SOURCE, POST_ACTIVITY_SOURCE, ARCHIVE_SOURCE, profileSourcesText, emailAccountsText, activityView, DEEP_READERS, PROFILE_SOURCE, PROFILE_SOURCE_DESC, EMAIL_ACCOUNTS_SOURCE, EMAIL_ACCOUNTS_DESC, ACTIVITY_SOURCE } from "./deep.js";
 import { personTimeline } from "./timeline.js";
 import { activityViewHtml } from "./renderers.js";
 import { selfAudit, selfAuditText, SELF_AUDIT_TITLE, SELF_AUDIT_NOTE } from "./selfaudit.js";
@@ -755,7 +755,7 @@ async function askPlatformAgain(b) {
   if (next && next !== before) { state.collected.platformCheck = next; saveHistory(); }
   renderLedger({ keep: true });
   rowEl(key)?.querySelector("button, a[href]")?.focus({ preventScroll: true });
-  const said = fail || (!row || next === before ? "The site could not be asked." : row.now_state || row.state === "blocked" || row.state === "unknown" ? `${it.what} turned the check away again.` : row.state === "found" ? `${it.what} answered: the profile was read.` : row.state === "not_found" ? `${it.what} answered: no such account.` : `${it.what} answered.`);
+  const said = fail || (!row || next === before ? "The site could not be asked." : row.now_state || row.state === "blocked" || row.state === "unknown" ? `${it.what} turned the check away again.` : row.state === "found" ? `${it.what} answered: the profile was read.` : row.state === "not_found" ? (it.unavailable ? `${it.what} still says the page is not available.` : `${it.what} answered: no such account.`) : `${it.what} answered.`);
   profileLive.textContent = said; toast(said, 4000);
   if (log.live) log.add(`Platform check · ${it.what} asked again · ${said}`, fail ? "err" : "done");
 }
@@ -1387,7 +1387,7 @@ export async function run(targetRaw, typeOverride, opts = {}) {
 
   // The last saved run of this target, for "what changed" and to reuse its AI report.
   const last = getHistory().find((e) => e.type === "INVESTIGATE" && e.v2 && e.target.toLowerCase() === target.toLowerCase());
-  const kept = carrySource(getHistory(), target);     // the run an earlier profile reading may come from
+  const runs = ownRuns(getHistory(), target), kept = carrySource(getHistory(), target);     // the run an earlier profile reading may come from
   let prev = null;
   if (last) { const ev = buildEvidence(last.results || {}, last.target, last.kind); prev = { keys: ev.items.filter(isFinding).map((i) => i.key), ts: last.timestamp, ai: last.ai || null, sig: aiSignature(scrubNames(last.results || {}, last.target), last.target, last.kind) }; }
 
@@ -1513,7 +1513,7 @@ export async function run(targetRaw, typeOverride, opts = {}) {
       if (sites.length) after.push(runSource("Profile enrichment", "/api/recon/enrich", { username: handle, sherlock_sites: sites }, {}, "enricher"));
       if (on("platform")) after.push(runSource("Platform check", "/api/recon/platform-check", { username: handle, sherlock_sites: sites }, {}, "platformCheck").then((d) => {
         // A profile the last saved run read and this run was turned away from keeps that reading, marked.
-        if (d && d !== GUARDED && kept && c.platformCheck === d) { c.platformCheck = carryEarlierReads(d, kept.results?.platformCheck, kept.timestamp); if (c.platformCheck !== d) renderLedger(); }
+        if (d && d !== GUARDED && kept && c.platformCheck === d) { c.platformCheck = markLastRead(carryEarlierReads(d, kept.results?.platformCheck, kept.timestamp), runs); if (c.platformCheck !== d) renderLedger(); }
         return d;
       }));
       // One follow-up call when GitHub has the user: organisations, repos, linked accounts, commit emails.

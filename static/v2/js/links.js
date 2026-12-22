@@ -88,6 +88,9 @@ export const REDDIT_HIDDEN = "Reddit's API has no visible account with this name
 // A site that would not let CrawlR read the page: the row is a link to check by hand.
 export const BLOCKED_HINT = "CrawlR could not read this. Open the link in a browser to check by hand.";
 // A username tool reported a site whose own page, read by the platform check, says no such account.
+// Instagram's "page not available" is its answer for a handle nobody has, and it can be its answer
+// to a visitor who is not signed in for an account that exists and is restricted.
+export const PC_UNAVAILABLE = "The site says this page is not available. It can say that for a restricted or hidden account too, so the account may still exist: open the link while signed in to check";
 export const PC_GONE = "The platform check read this site's page and it says there is no such account, so this report is probably wrong";
 export const GENERIC_HINT = "This link is the site's homepage. Search the handle on the site itself.";
 export const REGISTERED_HINT = "Found through the site's sign-up or reset form. There is no public page for an email address.";

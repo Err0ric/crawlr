@@ -112,8 +112,26 @@ export const PROFILE_SITES = {
 export const EARLIER_MAX_DAYS = 30;
 // The saved run a reading may come from: the newest one of this target that ran in this browser.
 // A case opened from a file is somebody's file, not a check this browser made.
-export const carrySource = (history, target) => (Array.isArray(history) ? history : []).find((e) => e && e.type === "INVESTIGATE" && e.v2 && !e.imported && String(e.target || "").toLowerCase() === String(target || "").toLowerCase()) || null;
+export const ownRuns = (history, target) => (Array.isArray(history) ? history : []).filter((e) => e && e.type === "INVESTIGATE" && e.v2 && !e.imported && String(e.target || "").toLowerCase() === String(target || "").toLowerCase());
+export const carrySource = (history, target) => ownRuns(history, target)[0] || null;
+// "Not found" now: the newest day any of those runs read the address, however many runs ago. The
+// answer stays "not found"; only the day is put beside it.
+export function markLastRead(now, runs, today = Date.now()) {
+  if (!Array.isArray(now?.results)) return now;
+  let any = false;
+  const results = now.results.map((r) => {
+    if (r?.state !== "not_found" || !r.url) return r;
+    const days = (runs || []).flatMap((e) => (Array.isArray(e?.results?.platformCheck?.results) ? e.results.platformCheck.results : []).filter((x) => x && (x.state === "found" || x.state === "not_found") && pcKey(x) === pcKey(r)).map((x) => readAt(x, e.timestamp))).filter((at) => fresh(at, today));
+    if (!days.length) return r;
+    any = true;
+    return { ...r, last_read_at: Math.max(...days) };
+  });
+  return any ? { ...now, results } : now;
+}
 const pcKey = (r) => `${String(r?.platform || "").toLowerCase()}|${String(r?.url || "").toLowerCase()}`;
+// The day a row was last read: its own mark, else the day it was asked again, else the run's.
+const readAt = (r, ts) => Number(r?.earlier_at) || Number(r?.last_read_at) || (r?.state === "found" ? Number(r?.retried_at) || Number(ts) : 0) || 0;
+const fresh = (at, today) => Number.isFinite(at) && at > 0 && today - at <= EARLIER_MAX_DAYS * 86400000;
 export function carryEarlierReads(now, before, beforeTs, today = Date.now()) {
   if (!now || typeof now !== "object" || !Array.isArray(now.results) || !before || typeof before !== "object" || !Array.isArray(before.results)) return now;
   const ts = Number(beforeTs);
@@ -121,9 +139,8 @@ export function carryEarlierReads(now, before, beforeTs, today = Date.now()) {
   let any = false;
   const results = now.results.map((r) => {
     if (!r || typeof r !== "object" || (r.state !== "blocked" && r.state !== "unknown") || r.echoes === true) return r;
-    // The day it was read: the mark it carries, else the day it was asked again, else the run's.
-    const old = was.get(pcKey(r)), at = Number(old?.earlier_at) || Number(old?.retried_at) || ts;
-    if (!old || !Number.isFinite(at) || at <= 0 || today - at > EARLIER_MAX_DAYS * 86400000) return r;
+    const old = was.get(pcKey(r)), at = readAt(old, ts);
+    if (!old || !fresh(at, today)) return r;
     any = true;
     return { ...old, earlier_at: at, now_state: r.state, now_evidence: String(r.evidence || "").slice(0, 200) };
   });
@@ -138,7 +155,7 @@ export function mergePlatformRetry(have, answer, now = Date.now()) {
   if (i < 0) return have;
   const old = have.results[i];
   const shut = row.state === "blocked" || row.state === "unknown";
-  const next = shut && row.echoes !== true && old.state === "found" && old.earlier_at ? { ...old, now_state: row.state, now_evidence: String(row.evidence || "").slice(0, 200), retried_at: now } : { ...row, retried_at: now };
+  const next = shut && row.echoes !== true && old.state === "found" && old.earlier_at ? { ...old, now_state: row.state, now_evidence: String(row.evidence || "").slice(0, 200), retried_at: now } : { ...row, retried_at: now, ...(row.state === "not_found" && fresh(readAt(old, 0), now) ? { last_read_at: readAt(old, 0) } : {}) };
   return { ...have, results: have.results.map((r, k) => (k === i ? next : r)) };
 }
 export const LINK_IN_BIO = ["linktree", "carrd", "beacons", "biolink", "lnkbio", "solo", "taplink", "campsite", "gunslol"];

@@ -853,10 +853,10 @@ async def _controlled(client: httpx.AsyncClient, rule: dict, username: str, verd
 API_ROWS = (("Reddit", _reddit), ("Discord", _discord))
 
 
-async def _check(client: httpx.AsyncClient, rule: dict, username: str, timeout: float) -> dict:
+async def _check(client: httpx.AsyncClient, rule: dict, username: str, timeout: float, again: bool = False) -> dict:
     key = (rule["name"], username.lower())
     cached = _cache_get(key)
-    if cached is not None:
+    if cached is not None and not (again and cached["state"] == "not_found"):
         return {**cached, "url": rule["url"].format(username=username)}
 
     if rule.get("unasked"):
@@ -891,8 +891,10 @@ async def run_platform_check(
     sherlock_sites: list[str] | None = None,
     timeout: int = TIMEOUT,
     only: tuple[str, ...] | None = None,
+    again: bool = False,
 ) -> dict:
-    """`only`: platform names to ask, for a caller that wants a fixed subset (the handle probe)."""
+    """`only`: platform names to ask, for a caller that wants a fixed subset (the handle probe).
+    `again`: somebody asked for a new answer, so a kept "not found" is not given back."""
     # Sites another tool already covered (lowercase) are skipped. Reddit and Discord are never
     # skipped: the username tools cannot say anything reliable about either (see above).
     covered = {s.strip().lower() for s in sherlock_sites or []}
@@ -902,7 +904,7 @@ async def run_platform_check(
     api = [fn for name, fn in API_ROWS if only is None or name in only]
 
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, max_redirects=5) as client:
-        results = list(await asyncio.gather(*(_check(client, r, username, timeout) for r in rules),
+        results = list(await asyncio.gather(*(_check(client, r, username, timeout, again) for r in rules),
                                             *(fn(client, username, timeout) for fn in api)))
 
     # Append manual-check-only platforms (not when a fixed subset was asked)
