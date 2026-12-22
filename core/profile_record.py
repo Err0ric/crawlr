@@ -231,23 +231,44 @@ def _add(handle, rec: dict, source: str, new: list[dict]) -> None:
         del lst[MAX_ENTRIES * 2:]
 
 
-def note(handle, source: str, answer) -> None:
-    """Record one ordinary source's answer for a handle: how it went, and the text it returned.
-    A failed answer is recorded as failed and adds no text."""
-    key = _key(handle)
-    if not key or source not in SOURCES:
-        return
-    rec = _live(handle) or {"at": 0.0, "done": {}, "texts": {}, "version": 0, "checked": -1, "block": None}
+def _blank() -> dict:
+    return {"at": 0.0, "done": {}, "texts": {}, "version": 0, "checked": -1, "block": None}
+
+
+def _keep(key: str, rec: dict) -> None:
     rec["at"] = _now()
-    if _failed(answer):
-        rec["done"][source] = "failed"
-    else:
-        rec["done"][source] = "ok"        # a later success clears an earlier failure
-        _add(handle, rec, source, entries_of(source, answer))
     _store[key] = rec
     _store.move_to_end(key)
     while len(_store) > MAX_HANDLES:
         _store.popitem(last=False)
+
+
+def note(handle, source: str, answer, partial: bool = False) -> None:
+    """Record one ordinary source's answer for a handle: how it went, and the text it returned.
+    A failed answer is recorded as failed and adds no text. `partial`: the source was asked about
+    a part of its sites only. Its text is kept, and how the source as a whole went is unchanged."""
+    key = _key(handle)
+    if not key or source not in SOURCES:
+        return
+    rec = _live(handle) or _blank()
+    failed = _failed(answer)
+    if not partial:
+        rec["done"][source] = "failed" if failed else "ok"        # a later success clears an earlier failure
+    if not failed:
+        _add(handle, rec, source, entries_of(source, answer))
+    _keep(key, rec)
+
+
+def set_block(handle, block: dict) -> None:
+    """Put a refusal met after the pass began on the record. The first block stays, for as long
+    as the record does, like one the content check made."""
+    key = _key(handle)
+    if not key:
+        return
+    rec = _live(handle) or _blank()
+    if rec["block"] is None:
+        rec["block"] = dict(block)
+    _keep(key, rec)
 
 
 def outcomes(handle) -> dict[str, str]:

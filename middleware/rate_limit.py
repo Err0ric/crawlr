@@ -49,7 +49,7 @@ RATE_LIMITS = {
     # number of handles on top of this.
     "/api/recon/handle-sweep": (4, 60),
     "/api/recon/profiles": (10, 60),         # 30 keyless profile sources at once (8 of them Mastodon instances, 5 link-in-bio pages): up to 34 requests and one picture per profile, cached for a day
-    "/api/recon/link-pages": (10, 60),       # up to 4 link-in-bio pages named in a case's bios: one request each, cached for a day
+    "/api/recon/link-pages": (10, 60),       # up to 4 link-in-bio pages named in a case's bios: a request each, plus up to 3 to a shortener and 3 to the archive; found pages are cached for a day
     "/api/recon/bluesky-history": (10, 60),  # on a click: one handle, 2 requests (Bluesky's resolver, plc.directory) and at most one DNS question, cached for six hours
     "/api/recon/link-hop": (6, 60),          # on a click: up to 8 accounts one link page lists, one reader each, each reader cached for a day
     "/api/recon/commit-emails": (10, 60),    # one account on GitLab, Codeberg or Gitea.com per click: at most 5 requests, cached for a day

@@ -127,8 +127,14 @@ def gate(username: str) -> tuple[int, dict] | None:
     # answer with fewer rows cannot make the server forget what it read.
     block = profile_record.verdict(username, lambda: _content_block(username))
     if block:
-        return 400, _body(CONTENT_REASONS[block["kind"]], **block)
+        return 400, _block_body(block)
     return None
+
+
+def _block_body(block: dict) -> dict:
+    """The body for a block on record. One met during the pass carries its own fixed reason."""
+    more = {k: v for k, v in block.items() if k != "reason"}
+    return _body(block.get("reason") or CONTENT_REASONS[block["kind"]], **more)
 
 
 def _content_block(username: str) -> dict | None:
@@ -146,7 +152,8 @@ def _content_block(username: str) -> dict | None:
 # --------------------------------------------------------------------------------------
 # What the adult pass itself reads. A link hub's page, an account name found on it, the title
 # of an archived profile: each is new text about the person, met after `gate` let the pass
-# start. It goes through the same rules before anything it led to is returned.
+# start. It goes through the same rules before anything it led to is returned, and a refusal
+# goes on the handle's record, so every later pass for the handle is refused by `gate` too.
 # --------------------------------------------------------------------------------------
 FOUND_REASONS = {
     "name": "An account linked from a page found for this handle states an age under 18 in its name.",
@@ -154,9 +161,10 @@ FOUND_REASONS = {
 }
 
 
-def found_name_block(name: str, source: str = "") -> tuple[int, dict] | None:
-    """The handle check, for an account name found during the adult pass (the slug of a linked
-    creator account). (400, body) when it fails, else None. The name is never repeated."""
+def found_name_block(username: str, name: str, source: str = "") -> tuple[int, dict] | None:
+    """The handle check, for an account name met during the adult pass of `username` (the slug of
+    a linked creator account, the handle of a link page). (400, body) when it fails, else None.
+    The name is never repeated."""
     engine = minor_rules.ENGINE
     if engine is None:
         return 400, _body(REASONS["rules"])
@@ -164,7 +172,7 @@ def found_name_block(name: str, source: str = "") -> tuple[int, dict] | None:
     if not hit:
         return None
     _log_block("found_name", hit[1], hit[0])
-    return 400, _body(FOUND_REASONS["name" if hit[0] == "age" else "word"], kind="age", source=str(source)[:80], snippet="", url="")
+    return _found(username, {"reason": FOUND_REASONS["name" if hit[0] == "age" else "word"], "kind": "age", "source": str(source)[:80], "snippet": "", "url": ""})
 
 
 def found_text_block(username: str, entries: list[dict]) -> tuple[int, dict] | None:
@@ -180,7 +188,12 @@ def found_text_block(username: str, entries: list[dict]) -> tuple[int, dict] | N
     s = found["signal"]
     _log_block("found_text", s["rule"], found["kind"], strength=s["strength"])
     # No address: the text came from an adult or dating page, and a block never links to one.
-    return 400, _body(CONTENT_REASONS[found["kind"]], kind=found["kind"], source=s["source"], snippet=s["snippet"], url="")
+    return _found(username, {"kind": found["kind"], "source": s["source"], "snippet": s["snippet"], "url": ""})
+
+
+def _found(username: str, block: dict) -> tuple[int, dict]:
+    profile_record.set_block(username, block)
+    return 400, _block_body(block)
 
 
 def gate_fields(refused: tuple[int, dict]) -> dict:

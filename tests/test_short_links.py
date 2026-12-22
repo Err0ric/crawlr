@@ -111,3 +111,17 @@ def test_a_found_page_gets_the_address_a_short_link_leads_to():
         async with client(routes, []) as c:
             return await linkinbio.expanded(c, base.BLOCKED)
     assert asyncio.run(other()) is base.BLOCKED
+
+
+def test_a_short_address_that_leads_to_an_adult_site_leaves_the_row():
+    row = base.profile("solo", "Solo.to", "samexample", "https://solo.to/samexample",
+                       links=["https://bit.ly/more", "https://tinyurl.com/two", "https://is.gd/dead", "https://sam.example.org/"], accounts=[])
+    calls = []
+    routes = {"bit.ly/more": "https://onlyfans.com/samexample", "tinyurl.com/two": "https://t.co/x", "t.co/x": "https://allmylinks.com/samexample"}
+
+    async def go():
+        async with client(routes, calls) as c:
+            return await linkinbio.expanded(c, base.Result("found", row))
+    out = asyncio.run(go()).profile
+    assert out["links"] == ["https://is.gd/dead", "https://sam.example.org/"] and out["accounts"] == []
+    assert not any("onlyfans" in x or "allmylinks" in x for x in calls)

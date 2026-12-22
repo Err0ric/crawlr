@@ -18,7 +18,7 @@ creator_links.json is read by both test suites, so the two cannot drift.
 """
 
 import re
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,49}$")
 _COMMON = frozenset({
@@ -68,7 +68,7 @@ def creator(url) -> dict | None:
     except ValueError:
         return None
     host = re.sub(r"^(?:www|m|mobile)\.", "", host)
-    segments = [s for s in parts.path.split("/") if s]
+    segments = [unquote(s) for s in parts.path.split("/") if s]      # decoded, as the page does it
     if not segments:
         return None
     if host == MANYVIDS:

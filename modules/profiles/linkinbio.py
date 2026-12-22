@@ -88,6 +88,8 @@ _ASSET_HOST_RE = re.compile(r"^(?:avatars?|images?|imgs?|media|cdn|static|assets
 _DATA_HOSTS = frozenset({"schema.org", "w3.org", "fonts.googleapis.com", "fonts.gstatic.com", "googletagmanager.com", "google-analytics.com"})
 MAX_DATA_NODES = 20_000       # values looked at in one page's data
 MAX_DATA_LINKS = 200
+MAX_DATA_TEXTS = 1000
+_TEXT_KEY_RE = re.compile(r"bio|desc|title|name$|text$|about|headline|tagline|pronoun|caption", re.I)
 _PLACEHOLDER_HOSTS = frozenset({"domain.tld", "example.com", "example.org"})
 MAX_PAGE_LINKS = 40
 
@@ -104,9 +106,8 @@ def own_addresses(page: str) -> list[str]:
     return out
 
 
-def page_data_links(page: str) -> list[str]:
-    """Every whole http or https address in the data a page carries for its own script, in
-    the order met. Asset hosts are left out; the caller drops the rest it does not want."""
+def _page_data(page: str) -> list:
+    """The JSON values a page carries for its own script, decoded. Nothing is run."""
     blobs = []
     for body in _JSON_SCRIPT_RE.findall(page):
         try:
@@ -119,8 +120,32 @@ def page_data_links(page: str) -> list[str]:
             blobs.append(decoder.raw_decode(page, found.end())[0])
         except ValueError:
             continue
+    return blobs
+
+
+def page_data_texts(page: str) -> list[str]:
+    """The words a holder wrote in the page data: the strings under a key such as `bio`, `title`
+    or `description`, in the order met. For the minor guard, which reads and never shows them."""
     out, seen, looked = [], set(), 0
-    stack = list(reversed(blobs))
+    stack = [("", blob) for blob in reversed(_page_data(page))]
+    while stack and looked < MAX_DATA_NODES and len(out) < MAX_DATA_TEXTS:
+        key, node = stack.pop()
+        looked += 1
+        if isinstance(node, dict):
+            stack.extend((str(k), v) for k, v in reversed(list(node.items())))
+        elif isinstance(node, list):
+            stack.extend((key, v) for v in reversed(node))
+        elif isinstance(node, str) and node.strip() and node not in seen and _TEXT_KEY_RE.search(key) and not _WHOLE_ADDRESS_RE.fullmatch(node):
+            seen.add(node)
+            out.append(node)
+    return out
+
+
+def page_data_links(page: str) -> list[str]:
+    """Every whole http or https address in the data a page carries for its own script, in
+    the order met. Asset hosts are left out; the caller drops the rest it does not want."""
+    out, seen, looked = [], set(), 0
+    stack = list(reversed(_page_data(page)))
     while stack and looked < MAX_DATA_NODES and len(out) < MAX_DATA_LINKS:
         node = stack.pop()
         looked += 1
@@ -138,7 +163,8 @@ def page_data_links(page: str) -> list[str]:
 
 
 async def expanded(client, result: base.Result) -> base.Result:
-    """The same result with each short address on a found page replaced by where it leads."""
+    """The same result with each short address on a found page replaced by where it leads.
+    One that leads to an adult or dating site is dropped, like a plain link to one."""
     row = result.profile
     if result.state != "found" or not row:
         return result
@@ -148,10 +174,10 @@ async def expanded(client, result: base.Result) -> base.Result:
     links, accounts = [], list(row["accounts"])
     for address in row["links"]:
         address = leads.get(address, address)
-        if address not in links:
+        if address and address not in links:
             links.append(address)
     for address in leads.values():
-        account = base.account_from_url(address, "listed")
+        account = base.account_from_url(address, "listed") if address else None
         if account and all(a["url"].lower() != account["url"].lower() for a in accounts):
             accounts.append(account)
     row["links"], row["accounts"] = links, accounts[: base.MAX_ACCOUNTS]

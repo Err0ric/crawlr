@@ -4,12 +4,13 @@ globalThis.location = { origin: "https://crawlr.lol" };
 globalThis.document = { addEventListener() {} };
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 const J = "../../static/v2/js/";
-const { carryEarlierReads, mergePlatformRetry } = await import(J + "deep.js");
+const { carryEarlierReads, carrySource, EARLIER_MAX_DAYS, linkHubPages, mergePlatformRetry } = await import(J + "deep.js");
 const { buildEvidence, isFinding, storedCase } = await import(J + "evidence.js");
 const { evSrc } = await import(J + "workbench.js");
 let bad = 0, n = 0;
 const ok = (c, name) => { n++; if (!c) { bad++; console.log("FAIL", name); } };
 const H = "samexample", TS = Date.parse("2026-12-19T10:00:00Z");
+Date.now = () => TS + 2 * 86400000;     // a fixed "today": a reading is kept for a limited time
 const found = { platform: "Instagram", url: "https://www.instagram.com/samexample/", state: "found", found: true, evidence: "profile page names @samexample", display_name: "Sam Example", bio: "Illustrator. linktr.ee/samexample", links: [] };
 const wall = { platform: "Instagram", url: "https://www.instagram.com/samexample/", state: "blocked", found: null, evidence: "login wall", display_name: "" };
 const x = { platform: "X (Twitter)", url: "https://x.com/samexample", state: "found", found: true, evidence: "profile page links to itself", display_name: "Sam" };
@@ -39,6 +40,25 @@ const still = mergePlatformRetry(kept, { results: [wall] }, T2).results[0];
 ok(still.state === "found" && still.earlier_at === TS && still.now_state === "blocked" && still.bio === found.bio, "a retry that is blocked again keeps the earlier reading");
 ok(mergePlatformRetry(now, { results: [found] }, T2).results[0].state === "found" && mergePlatformRetry(now, { results: [{ ...wall, state: "not_found" }] }, T2).results[0].state === "not_found" && mergePlatformRetry(kept, { results: [{ ...wall, state: "not_found" }] }, T2).results[0].state === "not_found", "any real answer replaces the row, a no such account included");
 ok(mergePlatformRetry(now, { results: [{ ...found, platform: "TikTok" }] }, T2) === now && mergePlatformRetry(now, null, T2) === now && mergePlatformRetry(now, { results: [] }, T2) === now && mergePlatformRetry(null, { results: [found] }, T2) === null, "an answer for another platform, or none, changes nothing");
+
+// how long, from where, and against what a reading is kept
+const DAY = 86400000;
+ok(carryEarlierReads(now, before, TS, TS + EARLIER_MAX_DAYS * DAY).results[0].state === "found" && carryEarlierReads(now, before, TS, TS + EARLIER_MAX_DAYS * DAY + 1) === now && carryEarlierReads(now, kept, TS + 40 * DAY, TS + 41 * DAY) === now, "a reading is kept for a limited time after the day it was read, however many runs carried it");
+const echo = { ...wall, state: "unknown", echoes: true };
+ok(carryEarlierReads({ results: [echo] }, before, TS).results[0] === echo && mergePlatformRetry(kept, { results: [echo] }, T2).results[0].state === "unknown", "where the site names any handle it is asked about, an earlier found is not brought back");
+ok(carryEarlierReads(now, { results: [{ ...found, retried_at: TS + DAY }] }, TS).results[0].earlier_at === TS + DAY, "a reading made by asking again is dated the day it was asked again");
+const run = (o) => ({ type: "INVESTIGATE", v2: true, target: H, ...o }), file = run({ imported: TS, id: "file" }), mine = run({ id: "mine", target: "SamExample" });
+ok(carrySource([file, run({ target: "other" }), { ...mine, v2: false }, mine], H) === mine && carrySource([file], H) === null && carrySource(null, H) === null, "a reading comes only from a run of this target made in this browser, never from an opened case file");
+const fact = (pc) => buildEvidence({ github: { found: true, username: H, profile_url: `https://github.com/${H}`, name: "Sam Example", bio: "linktr.ee/samexample" }, platformCheck: pc }, H, "username").facts.map((f) => `${f.source} ${JSON.stringify(f.how || "")}`).join("\n");
+ok(/Instagram \(read 2026-12-19\)/.test(fact(kept)) && !/\(read /.test(fact(before)), "a fact that rests on an earlier reading names the day beside its source");
+const li = (o) => buildEvidence({ platformCheck: { results: [{ platform: "LinkedIn", url: `https://www.linkedin.com/in/${H}`, state: "blocked", evidence: "x", ...o }] } }, H, "username").items.find((i) => i.key === "acct:linkedin");
+ok(li({}).pcRetry === "LinkedIn" && li({ asked: false }) && !li({ asked: false }).pcRetry, "a site the check never asks is listed without a Try again");
+
+// the link pages read again for other links: those under the handle, then those a bio named
+const lpage = (source, site, handle, url) => ({ source, site, handle, url, state: "found", display_name: "Sam", bio: "", links: ["https://example.net/a"], accounts: [] });
+const own = lpage("linktree", "Linktree", H, `https://linktr.ee/${H}`), named = lpage("beacons", "Beacons", "sam.draws", "https://beacons.ai/sam.draws");
+const pages = linkHubPages({ profiles: { profiles: [own], sources: {} }, linkPages: { pages: [{ url: named.url, source: "beacons", site: "Beacons", handle: "sam.draws", state: "found", profile: named }, { url: "https://linktr.ee/gone", source: "linktree", site: "Linktree", handle: "gone", state: "not_found" }] } });
+ok(pages.length === 2 && /linktr\.ee\/samexample/.test(pages[0]) && /beacons\.ai\/sam\.draws/.test(pages[1]) && linkHubPages({}).length === 0 && linkHubPages(null).length === 0, "a link page a bio named is read again too, and one that was not found is not");
 
 console.log(bad ? `${bad} of ${n} platform retry checks failed` : `${n}/${n} platform retry checks passed`);
 process.exit(bad ? 1 : 0);

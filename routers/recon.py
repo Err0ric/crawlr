@@ -72,10 +72,11 @@ def _mine(request: Request) -> None:
     profile_record.bind(getattr(request.state, "run_session", ""))
 
 
-def _noted(username: str, source: str, answer: dict) -> dict:
+def _noted(username: str, source: str, answer: dict, partial: bool = False) -> dict:
     """Keep what an ordinary source returned for the handle (core.profile_record), so the
-    adult pass can be held to the content check here as well as in the page."""
-    profile_record.note(username, source, answer)
+    adult pass can be held to the content check here as well as in the page. `partial`: only
+    some of the source's sites were asked, so it does not count as the source having run."""
+    profile_record.note(username, source, answer, partial)
     return answer
 
 
@@ -239,7 +240,7 @@ async def platform_check(req: PlatformCheckRequest, request: Request):
         only = tuple(n for n in dict.fromkeys(req.only) if n in names)
         if not only:
             raise HTTPException(status_code=400, detail="That is not a platform this check asks.")
-        return _noted(username, "platform_check", await run_platform_check(username, None, only=only))
+        return _noted(username, "platform_check", await run_platform_check(username, None, only=only), partial=True)
     return _noted(username, "platform_check", await run_platform_check(username, req.sherlock_sites))
 
 

@@ -105,17 +105,25 @@ export const PROFILE_SITES = {
 // When this run's platform check was turned away from a profile the last saved run of the same
 // handle read, the earlier reading is kept, marked with when it was read and what the site
 // answered now. It is the same account address, read by the same check: nothing is guessed.
-// A "no such account" this run is never overridden: only "blocked" and "could not tell" are.
+// A "no such account" this run is never overridden: only "blocked" and "could not tell" are, and
+// not where the check showed that the site names any handle it is asked about: a "found" there
+// proves nothing, on this run or an earlier one. A reading is kept for EARLIER_MAX_DAYS after the
+// day it was read, and then the row says only what the site answered now.
+export const EARLIER_MAX_DAYS = 30;
+// The saved run a reading may come from: the newest one of this target that ran in this browser.
+// A case opened from a file is somebody's file, not a check this browser made.
+export const carrySource = (history, target) => (Array.isArray(history) ? history : []).find((e) => e && e.type === "INVESTIGATE" && e.v2 && !e.imported && String(e.target || "").toLowerCase() === String(target || "").toLowerCase()) || null;
 const pcKey = (r) => `${String(r?.platform || "").toLowerCase()}|${String(r?.url || "").toLowerCase()}`;
-export function carryEarlierReads(now, before, beforeTs) {
+export function carryEarlierReads(now, before, beforeTs, today = Date.now()) {
   if (!now || typeof now !== "object" || !Array.isArray(now.results) || !before || typeof before !== "object" || !Array.isArray(before.results)) return now;
   const ts = Number(beforeTs);
   const was = new Map(before.results.filter((r) => r && typeof r === "object" && r.state === "found" && r.url).map((r) => [pcKey(r), r]));
   let any = false;
   const results = now.results.map((r) => {
-    if (!r || typeof r !== "object" || (r.state !== "blocked" && r.state !== "unknown")) return r;
-    const old = was.get(pcKey(r)), at = Number(old?.earlier_at) || ts;
-    if (!old || !Number.isFinite(at) || at <= 0) return r;
+    if (!r || typeof r !== "object" || (r.state !== "blocked" && r.state !== "unknown") || r.echoes === true) return r;
+    // The day it was read: the mark it carries, else the day it was asked again, else the run's.
+    const old = was.get(pcKey(r)), at = Number(old?.earlier_at) || Number(old?.retried_at) || ts;
+    if (!old || !Number.isFinite(at) || at <= 0 || today - at > EARLIER_MAX_DAYS * 86400000) return r;
     any = true;
     return { ...old, earlier_at: at, now_state: r.state, now_evidence: String(r.evidence || "").slice(0, 200) };
   });
@@ -130,7 +138,7 @@ export function mergePlatformRetry(have, answer, now = Date.now()) {
   if (i < 0) return have;
   const old = have.results[i];
   const shut = row.state === "blocked" || row.state === "unknown";
-  const next = shut && old.state === "found" && old.earlier_at ? { ...old, now_state: row.state, now_evidence: String(row.evidence || "").slice(0, 200), retried_at: now } : { ...row, retried_at: now };
+  const next = shut && row.echoes !== true && old.state === "found" && old.earlier_at ? { ...old, now_state: row.state, now_evidence: String(row.evidence || "").slice(0, 200), retried_at: now } : { ...row, retried_at: now };
   return { ...have, results: have.results.map((r, k) => (k === i ? next : r)) };
 }
 export const LINK_IN_BIO = ["linktree", "carrd", "beacons", "biolink", "lnkbio", "solo", "taplink", "campsite", "gunslol"];
@@ -1244,6 +1252,13 @@ export function linkPagesUnread(profiles, handle = "") {
 }
 // The answer: { pages: [{ url, source, site, handle, state, profile?, note?, retry_after?, error fields }] }.
 // A page is kept only on one of the link-in-bio services, at the address that service gives the handle.
+// The link-in-bio pages a case read, for the lookup that reads them again for other links: the
+// pages under the searched handle first, then the pages a bio named. Four at most, as the server takes.
+export function linkHubPages(collected) {
+  const own = readProfileSources(collected?.profiles), named = readLinkPages(collected?.linkPages);
+  const urls = [...(own?.profiles || []).filter((p) => LINK_IN_BIO.includes(p.source)), ...(named?.pages || [])].filter((p) => p.state === "found" && p.url).map((p) => p.url);
+  return [...new Set(urls)].slice(0, 4);
+}
 export const readLinkPages = memo((raw) => {
   if (failed(raw)) return errorOf(raw);
   if (!isObj(raw) || !Array.isArray(raw.pages)) return null;

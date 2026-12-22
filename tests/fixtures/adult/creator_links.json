@@ -1,6 +1,7 @@
 {
   "note": "Read by tests/test_creator_links.py and tests/js/adult.test.mjs: an address, then the account it names or null. Invented names.",
   "cases": [
+    ["https://onlyfans.com/sam%5Fexample", {"site": "OnlyFans", "slug": "sam_example", "url": "https://onlyfans.com/sam_example"}],
     ["https://onlyfans.com/samexample", {"site": "OnlyFans", "slug": "samexample", "url": "https://onlyfans.com/samexample"}],
     ["https://www.onlyfans.com/SamExample/?ref=abc#top", {"site": "OnlyFans", "slug": "samexample", "url": "https://onlyfans.com/samexample"}],
     ["onlyfans.com/sam.example_99", {"site": "OnlyFans", "slug": "sam.example_99", "url": "https://onlyfans.com/sam.example_99"}],

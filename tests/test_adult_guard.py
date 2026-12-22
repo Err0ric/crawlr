@@ -601,3 +601,31 @@ def test_strip_media_removes_image_keys_and_media_addresses_at_any_depth():
 ])
 def test_plain_text_keeps_prose_and_drops_links_and_markup(text, expected):
     assert ag.plain_text(text) == expected
+
+
+def test_a_check_of_some_platforms_adds_its_text_and_does_not_count_as_the_source():
+    blocked = {"results": [{"platform": "LinkedIn", "state": "blocked", "asked": False}]}
+    pr.note("torvalds", "platform_check", blocked, partial=True)
+    assert ag.gate("torvalds")[0] == 409 and pr.completed("torvalds") == []
+    # it does not undo a full run either, and what it read is checked like any text
+    pr.note("torvalds", "platform_check", {"results": []})
+    pr.note("torvalds", "platform_check", {"error": "x", "error_code": "upstream"}, partial=True)
+    assert ag.gate("torvalds") is None and pr.outcomes("torvalds") == {"platform_check": "ok"}
+    pr.note("torvalds", "platform_check", {"results": [{"platform": "Reddit", "state": "found", "url": "https://www.reddit.com/user/torvalds", "bio": BLOCKING}]}, partial=True)
+    assert ag.gate("torvalds")[0] == 400
+
+
+def test_asking_one_platform_again_over_http_leaves_the_pass_closed(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+    import routers.recon as recon
+
+    async def fake(username, sherlock_sites=None, timeout=0, only=None):
+        return {"username": username, "results": [{"platform": n, "state": "blocked"} for n in only or ("Reddit",)]}
+    monkeypatch.setattr(recon, "run_platform_check", fake)
+    with TestClient(main.app, client=("partial-check.test", 50009), base_url="https://testserver") as c:
+        assert c.post("/api/recon/platform-check", json={"username": "torvalds", "only": ["LinkedIn"]}).status_code == 200
+        r = c.post("/api/recon/minor-guard", json={"username": "torvalds"})
+        assert r.status_code == 409 and r.json()["code"] == "mainstream_first"
+        assert c.post("/api/recon/platform-check", json={"username": "torvalds"}).status_code == 200
+        assert c.post("/api/recon/minor-guard", json={"username": "torvalds"}).status_code == 200
