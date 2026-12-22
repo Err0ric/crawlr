@@ -259,7 +259,9 @@ export function investigateTiles({ items = [], collected = {}, type = "", failed
   }
   const diff = n("different");
   return [linked,
-    tile("exists", "Exists", n("matches") + diff, { ...o, tone: "match", feeds: ["sherlock", "maigret", "platformCheck", "enricher", "github", "profiles"], jump: { tier: n("matches") ? "matches" : "different" }, sub: diff ? `profiles read, ${diff} a different person` : "profiles read" }),
+    tile("matches", "Matches", n("matches"), { ...o, tone: "match", feeds: ["sherlock", "maigret", "platformCheck", "enricher", "github", "profiles"], jump: { tier: "matches" }, sub: "profiles read, not tied" }),
+    // Only when there is one: other people who use the handle are never counted with the matches.
+    ...(diff ? [tile("different", "Different person", diff, { ...o, tone: "different", jump: { tier: "different" }, sub: "the name conflicts" })] : []),
     unverified, leads];
 }
 

@@ -1,6 +1,6 @@
 // Per-source cards for the "By source" section. Every value goes through h`` / esc.
 import { h, raw, esc, link, fmtNum, plural, sourceOutcome } from "./core.js";
-import { breachList, hashView, detectionText, TEST_FILE_TEXT, canonSite } from "./evidence.js";
+import { breachList, hashView, detectionText, TEST_FILE_TEXT, canonSite, maybeHidden } from "./evidence.js";
 import { classifyLink, applyCheck, evidenceUrl, CHECK_TEXT, askedAsText } from "./links.js";
 import { readNameResult, DIRECTORIES, NAME_NOTICE, NAME_SOURCE } from "./names.js";
 import { isAdultRow, adultListHtml, adultCounts, adultCheckText, adultFound, ADULT_SOURCE } from "./adult.js";
@@ -190,9 +190,11 @@ const CARDS = {
     if (all.some((r) => r.state)) {
       const WORD = { found: ["profile read", "ok"], taken: ["handle taken", ""], not_found: ["not found", ""], blocked: ["Blocked by site", "warn"], unknown: ["could not tell", ""] };
       const n = (st) => all.filter((r) => r.state === st).length;
-      const rows = all.map((r) => li(h`${raw(pl(r, WANT[r.state] ?? "templated_unverified"))} <span class="tag ${(WORD[r.state] || ["", ""])[1]}">${(WORD[r.state] || [r.state])[0]}</span>${r.display_name ? ` ${r.display_name}` : ""}${r.evidence ? raw(h`<div class="dim small">${r.evidence}</div>`) : ""}`));
+      // The findings call this page unavailable, because the account may exist: so does this card.
+      const word = (r) => (maybeHidden(r) ? ["page unavailable", ""] : WORD[r.state] || [r.state, ""]);
+      const rows = all.map((r) => li(h`${raw(pl(r, maybeHidden(r) ? "templated_unverified" : WANT[r.state] ?? "templated_unverified"))} <span class="tag ${word(r)[1]}">${word(r)[0]}</span>${r.display_name ? ` ${r.display_name}` : ""}${r.evidence ? raw(h`<div class="dim small">${r.evidence}</div>`) : ""}`));
       return card("Platform check", tag(`${fmtNum(n("found"))} read`, n("found") ? "ok" : "") + (n("taken") ? " " + tag(`${fmtNum(n("taken"))} handle taken`) : "") + (n("blocked") ? " " + tag(`${fmtNum(n("blocked"))} blocked`, "warn") : ""),
-        (rows.length ? list(rows) : none("No platforms were checked.")) + h`<p class="muted small">"Profile read" means a marker on the page matched or the site's own record was returned, never a bare response. "Handle taken" means the site's sign-up check says the handle is in use: nothing was read, so who holds it is unknown. "Blocked by site" means the site refused or walled the check, so it is unknown, not absent.</p>`);
+        (rows.length ? list(rows) : none("No platforms were checked.")) + h`<p class="muted small">"Profile read" means a marker on the page matched or the site's own record was returned, never a bare response. "Handle taken" means the site's sign-up check says the handle is in use: nothing was read, so who holds it is unknown. "Blocked by site" means the site refused or walled the check, so it is unknown, not absent. "Page unavailable" is what the site says for a missing account and can say for a restricted one, so the account may still exist.</p>`);
     }
     const found = all.filter((r) => r.found);
     const rows = found.map((r) => li(pl(r, "templated_unverified")));

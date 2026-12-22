@@ -8,7 +8,7 @@ import { investigateBrief } from "../../static/v2/js/brief.js";
 // report.js pulls in ai.js, which wires a click listener on load.
 globalThis.document ??= { addEventListener() {} };
 const { reportHtml } = await import("../../static/v2/js/report.js");
-import { buildEvidence, isFinding } from "../../static/v2/js/evidence.js";
+import { buildEvidence, isFinding, TIERS } from "../../static/v2/js/evidence.js";
 import { buildFindings } from "../../static/v2/js/reconfindings.js";
 import { parseCaseFile, buildCaseFile } from "../../static/v2/js/casefile.js";
 import { renderTiers, evWhat, evSrc, verdictHtml, identityHead, skeletonRows, skeletonCards, pillOf, rowMark, EXPORT_STRIP } from "../../static/v2/js/workbench.js";
@@ -109,9 +109,12 @@ const THUMB = extra.avatarHash.results.find((r) => r.thumb).thumb;
   const n = (t) => ev.items.filter((i) => i.tier === t).length;
   const tiles = investigateTiles({ items: ev.items, collected: c, type: "username", failedKeys: [] });
   const by = Object.fromEntries(tiles.map((t) => [t.id, t]));
-  ok(tiles.map((t) => t.label).join("|") === "Linked|Exists|Unverified|Leads", "a username case: Linked, Exists, Unverified, Leads");
-  ok(by.linked.value === n("linked") && by.exists.value === n("matches") + n("different") && by.unverified.value === n("unverified") && by.lead.value === n("lead"), "every tile is the count of the rows in its group");
-  ok(by.linked.tone === "linked" && by.exists.tone === "match" && by.unverified.line === "dashed" && by.linked.line === "solid" && by.linked.jump.tier === "linked" && by.lead.jump.tier === "lead", "tiles use the tier colors and line styles, and jump to their group");
+  ok(tiles.map((t) => t.label).join("|") === "Linked|Matches|Different person|Unverified|Leads", "a username case: the tiles carry the names of their groups");
+  ok(["linked", "matches", "different", "unverified"].every((t) => by[t].label === TIERS.find((x) => x.id === t).title && by[t].label === certaintyOf(t).word), "a group has one name: on its tile, its heading and its pill");
+  const alone = investigateTiles({ items: ev.items.filter((i) => i.tier !== "different"), collected: c, type: "username", failedKeys: [] });
+  ok(alone.map((t) => t.label).join("|") === "Linked|Matches|Unverified|Leads", "with nobody else under the handle there is no tile for a different person");
+  ok(by.linked.value === n("linked") && by.matches.value === n("matches") && by.different.value === n("different") && by.different.jump.tier === "different" && by.unverified.value === n("unverified") && by.lead.value === n("lead"), "every tile is the count of the rows in its group");
+  ok(by.linked.tone === "linked" && by.matches.tone === "match" && by.unverified.line === "dashed" && by.linked.line === "solid" && by.linked.jump.tier === "linked" && by.lead.jump.tier === "lead", "tiles use the tier colors and line styles, and jump to their group");
 
   // Unknown when the source failed: never a zero.
   const failed = { sherlock: { error: "timeout", error_code: "timeout" }, maigret: { error: "timeout", error_code: "timeout" }, github: { error: "rate limited", error_code: "rate_limited" } };
@@ -349,7 +352,7 @@ const THUMB = extra.avatarHash.results.find((r) => r.thumb).thumb;
   const b = investigateBrief({ collected: col, items: ev.items, facts: ev.facts, identity: ev.identity, failed: [{ name: "Sherlock" }, { name: "Maigret" }], incomplete: ["Sherlock", "Maigret"], type: "username", target: tv.target });
   ok(b.rows.every((r) => !(r.level === "ok" && /\b0 that|, 0 |and 0 /.test(r.text))) && b.rows.some((r) => r.level === "info" && /^At least 1 linked account\. Sherlock, Maigret did not fully answer/.test(r.text)), "with sources down no Good row asserts a zero: the counts are 'at least'");
   const full = investigateBrief({ collected: col, items: ev.items, facts: ev.facts, identity: ev.identity, failed: [], incomplete: [], type: "username", target: tv.target });
-  ok(full.rows.some((r) => r.level === "ok" && /^1 linked account, 0 that exist and match/.test(r.text)), "with every source answered the plain counts stand");
+  ok(full.rows.some((r) => r.level === "ok" && /^1 linked account, 0 matches/.test(r.text)), "with every source answered the plain counts stand");
 }
 
 // ---- storage: thumbnails go first ---------------------------------------------------------------
@@ -459,6 +462,20 @@ const THUMB = extra.avatarHash.results.find((r) => r.thumb).thumb;
   const lp = { username: "samexample", cached: false, profiles: [{ site: "Launchpad", source: "launchpad", handle: "samexample", url: "https://launchpad.net/~samexample", state: "found", display_name: "Sam Example", note: "not an active account" }, { site: "Mastodon (fosstodon.org)", source: "mastodon_fosstodon_org", handle: "samexample", url: "https://fosstodon.org/@samexample", state: "found", display_name: "Sam Example", note: "moved" }], sources: { launchpad: { site: "Launchpad", state: "found" }, mastodon_fosstodon_org: { site: "Mastodon (fosstodon.org)", state: "found" }, gitea: { site: "Gitea.com", state: "blocked" } } };
   const card = sourceCards.profiles(lp);
   ok(/>1 read</.test(card) && /Not a claimed account/.test(card) && /moved to another instance/.test(card) && /Blocked by site<\/dt><dd>Gitea\.com/.test(card) && /3 of 3 sites were asked/.test(card), "the Profile sources card counts an unclaimed record apart and says a known note in the page's words");
+}
+
+// ---- findings first, the consent screen, and one word for a page a site calls unavailable ------
+{
+  const { sourceCards } = await import("../../static/v2/js/renderers.js");
+  const read = (p) => fs.readFileSync(new URL(`../../static/v2/${p}`, import.meta.url), "utf8");
+  const html = read("index.html"), inv = read("js/investigate.js"), css = read("css/app.css");
+  ok(["brief", "analysis", "next"].every((k) => new RegExp(`<details class="fold" id="${k}Fold">\\s*<summary class="brief-head"><h2 id="\\w+">[^<]+</h2><span class="fold-peek" id="${k}Peek"></span>`).test(html)), "the three summaries above the findings fold to one line each and are closed in the page");
+  ok(/\$\("#briefFold"\)\.open = !person\(\) \|\| rows\.some\(\(r\) => r\.level === "flag"\);/.test(inv), "At a glance opens by itself when it has something to check");
+  ok(/addEventListener\("beforeprint"[^\n]+open = true/.test(inv) && /addEventListener\("afterprint"[^\n]+open = false/.test(inv), "a printed case has them open");
+  ok(/@media \(max-width: 560px\) \{\s*\.verdict-strip, \.verdict-strip\.n3, \.verdict-strip\.n5 \{ grid-template-columns: repeat\(2,/.test(css), "a phone shows two tiles a row");
+  ok(/if \(required && bodyEl\.tabIndex === 0\) \{ bodyEl\.focus\(\); bodyEl\.scrollTop = 0; return el; \}/.test(read("js/ui.js")), "a dialog that has to be read and scrolls opens at its first line");
+  const card = sourceCards.platformCheck({ username: "samexample", results: [{ platform: "Instagram", url: "https://www.instagram.com/samexample/", state: "not_found", evidence: "x" }, { platform: "TikTok", url: "https://www.tiktok.com/@samexample", state: "not_found", evidence: "x" }] });
+  ok(/Instagram[\s\S]*?>page unavailable</.test(card) && /TikTok <span class="tag ">not found</.test(card), "the Platform check card says page unavailable for Instagram, as the findings do, and not found for the rest");
 }
 
 console.log(fail ? `${fail} of ${pass + fail} design checks failed` : `${pass}/${pass + fail} design checks passed`);

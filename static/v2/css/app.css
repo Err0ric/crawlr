@@ -1299,6 +1299,7 @@ details.more[open] > summary { margin-bottom: 6px; }
   .casesheet .case-bar { display: grid; gap: var(--s-3); }
   .verdict-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .verdict-strip.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .verdict-strip.n5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   /* a case whose first tile is a word (a phone case): words need the width of two columns */
   .verdict-strip.n4:has(.vt:first-child:is(.state-word, .state-unknown)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .vt { padding: 7px 6px 7px 7px; }
@@ -1362,7 +1363,12 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .report a.tile, .report .dossier a.chip { text-decoration: none; }
 .report a.tile .n { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
 .lg-note { color: var(--ink-3); font-size: var(--fs-0); }
-@media (max-width: 360px) { .verdict-strip, .verdict-strip.n3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Two tiles a row on a phone, so no label breaks inside a word. An odd last tile takes the row. */
+@media (max-width: 560px) {
+  .verdict-strip, .verdict-strip.n3, .verdict-strip.n5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vt:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .vt-l { overflow-wrap: break-word; }
+}
 
 /* ---- similar handles ---------------------------------------------------------------------
    A row per handle. Once one was checked, the profiles that were read sit under it as small
@@ -1514,7 +1520,21 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .next-note { margin: 0; font-size: var(--fs-1); color: var(--ink-2); }
 
 .fact .v .how { display: block; margin-top: 2px; color: var(--ink-3); font-size: var(--fs-0); line-height: 1.5; }
-.fact .v .how .ed-prov { margin-right: 6px; }
+.fact .v .how .ed-prov { margin-right: 6px; display: inline-block; max-width: 100%; white-space: normal; border-radius: 10px; }
+
+/* A summary folded to one line above the findings: its heading, its main point, its tag. */
+.fold > summary { cursor: pointer; list-style: none; min-height: 24px; margin: 0; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: "\25B8"; color: var(--ink-3); font-size: var(--fs-2); line-height: 1; flex: none; }
+.fold[open] > summary::before { content: "\25BE"; }
+.fold[open] > summary { margin-bottom: var(--s-3); }
+.fold > summary h2 { flex: none; color: var(--ink-2); }
+.fold > summary:hover h2 { color: var(--ink); }
+.fold > summary .tag { flex: none; }
+.fold-peek { flex: 1; min-width: 0; font-size: var(--fs-1); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fold[open] .fold-peek { visibility: hidden; }
+@media (max-width: 760px) { .fold > summary .tag { display: none; } .analysis-row > .brief { padding: var(--s-3) var(--s-4); } }
+@media print { .fold > summary::before, .fold-peek { display: none; } }
 
 .ev .what > .ev-relate, .ev .what > .ev-arch { flex: 1 1 100%; min-width: 0; }
 .ev-relate { display: flex; gap: 8px; align-items: baseline; margin-top: 2px; color: var(--ink-2); font-size: var(--fs-0); overflow-wrap: anywhere; }

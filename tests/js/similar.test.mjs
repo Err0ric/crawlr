@@ -114,7 +114,7 @@ const lu = (p, b = base()) => lineUp(p, b, { handle: "sam" });
   ok(lu(pp("GitHub", "sam_", { links: ["https://sam.example.org"] })).outcome === "link" && /sam\.example\.org/.test(lu(pp("GitHub", "sam_", { links: ["https://sam.example.org"] })).text), "the same personal site on both is the shared-link rule");
   ok(lu(pp("GitHub", "sam_", { links: ["https://github.com/sam"] })).outcome === "nothing", "a link from the profile to the target alone is its own claim, not a tie");
   const nm = lu(pp("Instagram", "sam.example", { name: "Sam Example" }));
-  ok(nm.outcome === "name" && nm.strength === "supporting" && nm.canAdd && nm.tier === "matches" && /^Name on profile: Sam Example, the same full name as on (GitHub|Threads)$/.test(nm.text) && nm.reason === "same full name. A name alone is supporting, not proof", "the same full name on both sides is supporting, lands in Exists (matches), and says it is not proof");
+  ok(nm.outcome === "name" && nm.strength === "supporting" && nm.canAdd && nm.tier === "matches" && /^Name on profile: Sam Example, the same full name as on (GitHub|Threads)$/.test(nm.text) && nm.reason === "same full name. A name alone is supporting, not proof", "the same full name on both sides is supporting, lands in Matches, and says it is not proof");
   // a name alone is offered only for the same full name, and never under a handle built from that name
   const builtNm = lineUp(pp("Instagram", "samexample", { name: "Sam Example" }), base(), { handle: "sam", fromName: true });
   ok(builtNm.outcome === "name_built" && !builtNm.canAdd && /this handle was built from the name on the primary profile, so the match proves nothing$/.test(builtNm.text), "the same name under a handle built from that name proves nothing and is not offered");
@@ -261,12 +261,12 @@ const erroric = (added = []) => ({ erroric: entry("erroric", [prof("GitHub", { n
   // adding never forces a link the rules do not support
   const noPic = caseOf(erroric(["acct:github~erroric"]), { avatarHash: { results: [] } });
   ok(!buildEvidence(noPic, T, "username").items.some((i) => /~/.test(i.key)) && buildEvidence(noPic, T, "username").items.find((i) => i.key === "similar:erroric").sim.profiles[0].added === false, "when the signal it was added on is gone, the profile is no longer part of the case");
-  // a name-only match lands in Exists (matches)
+  // a name-only match lands in Matches
   const tv = fx("torvalds");
   const named = { ...tv.collected, similar: { "torvalds_": entry("torvalds_", [prof("GitHub", { name: "Linus Torvalds" }), prof("X", { name: "Jordan Unrelated" })], ["acct:github~torvalds_", "acct:x~torvalds_"]) } };
   const evn = buildEvidence(named, tv.target, "username");
   const nrow = evn.items.find((i) => i.key === "acct:github~torvalds_");
-  ok(nrow && nrow.tier === "matches" && nrow.card.note === "Added from the similar handle torvalds_: same full name. A name alone is supporting, not proof." && nrow.card.why === "" && !evn.items.some((i) => i.key === "acct:x~torvalds_") && evn.similarLine === "1 similar handle checked: 1 added.", "a full-name match is added to Exists (matches) with the caveat in its note, and a conflicting profile beside it is not");
+  ok(nrow && nrow.tier === "matches" && nrow.card.note === "Added from the similar handle torvalds_: same full name. A name alone is supporting, not proof." && nrow.card.why === "" && !evn.items.some((i) => i.key === "acct:x~torvalds_") && evn.similarLine === "1 similar handle checked: 1 added.", "a full-name match is added to Matches with the caveat in its note, and a conflicting profile beside it is not");
   const tvPlain = buildEvidence(tv.collected, tv.target, "username");
   ok(JSON.stringify(evn.identity) === JSON.stringify(tvPlain.identity) && JSON.stringify(evn.facts) === JSON.stringify(tvPlain.facts) && JSON.stringify(evn.items.filter((i) => !/~/.test(i.key) && i.tier !== "similar")) === JSON.stringify(tvPlain.items.filter((i) => i.tier !== "similar")), "a name add changes nothing else either");
   // the handle built from the primary's name: a stranger with that name is never offered
@@ -320,7 +320,7 @@ const erroric = (added = []) => ({ erroric: entry("erroric", [prof("GitHub", { n
   const tiles = investigateTiles({ items: ev.items, collected: c, type: "username" });
   const without = buildEvidence({ ...c, platformCheck: { ...PC, results: PC.results.filter((x) => x.platform !== "Discord") }, sherlock: { ...c.sherlock, results: c.sherlock.results.filter((x) => x.site !== "Discord") }, maigret: { ...c.maigret, results: c.maigret.results.filter((x) => x.site !== "Discord") } }, T, "username");
   const tw = investigateTiles({ items: without.items, collected: c, type: "username" });
-  ok(tiles.find((t) => t.id === "linked").value === tw.find((t) => t.id === "linked").value && tiles.find((t) => t.id === "exists").value === tw.find((t) => t.id === "exists").value && tiles.find((t) => t.id === "unverified").value === tw.find((t) => t.id === "unverified").value + 1, "on the tiles it counts as Unverified, never as Linked or Exists");
+  ok(tiles.find((t) => t.id === "linked").value === tw.find((t) => t.id === "linked").value && tiles.find((t) => t.id === "matches").value === tw.find((t) => t.id === "matches").value && tiles.find((t) => t.id === "unverified").value === tw.find((t) => t.id === "unverified").value + 1, "on the tiles it counts as Unverified, never as Linked or Exists");
   const brief = investigateBrief({ collected: c, items: ev.items, facts: ev.facts, identity: ev.identity, failed: [], type: "username", target: T });
   ok(brief.rows.some((x) => x.text === "The handle is taken on Discord according to the site's sign-up check. Nothing was read there, so who holds it is unknown.") && /Reddit \(blocked the check\)/.test(caseAnalysis(ev, { collected: c, target: T, type: "username" }).assessment.lines.map((l) => l.text).join("\n")), "the brief says the handle is taken and nothing was read, and the assessment that Reddit blocked the check");
   ok(deepDiveUrls({ platformCheck: PC }).every((u) => !/discord/i.test(u.site)) && avatarImages(c, T, "username").every((i) => !/discord/.test(i.id)), "the taken row gives a Deep Dive nothing to read and has no picture");
@@ -384,7 +384,7 @@ const erroric = (added = []) => ({ erroric: entry("erroric", [prof("GitHub", { n
   ok(strangers.items.find((i) => i.key === "similar:torvalds_").sim.summary === "2 profiles read: 2 share a name, which is not enough to add." && !evWhat(strangers.items.find((i) => i.key === "similar:torvalds_")).includes("data-sim-add") && /Use Investigate this to look at the handle as a case of its own\./.test(evWhat(strangers.items.find((i) => i.key === "similar:torvalds_"))), "the row counts them apart and points at Investigate this");
   ok(Object.keys(LINEUP_PILL).join() === "picture,picture_conflict,link,name,name_weak,name_built,conflict,nothing", "the outcome list");
   const nameAdd = aiPayloadFor(tvCase({ "torvalds_": entry("torvalds_", [prof("GitHub", { name: "Linus Torvalds" })], ["acct:github~torvalds_"]) }), tv.target, "username").accounts.find((a) => a.handle === "torvalds_");
-  ok(nameAdd.status === "matches" && /same full name\. A name alone is supporting, not proof/.test(nameAdd.note), "the AI gets a name add as Exists (matches), with the caveat");
+  ok(nameAdd.status === "matches" && /same full name\. A name alone is supporting, not proof/.test(nameAdd.note), "the AI gets a name add as Matches, with the caveat");
   const builtAdd = aiPayloadFor(tvCase({ linustorvalds: entry("linustorvalds", [prof("GitHub", { avatar_hash: H2 })], ["acct:github~linustorvalds"]) }), tv.target, "username").accounts.find((a) => a.handle === "linustorvalds");
   ok(builtAdd.status === "linked" && /this handle was built from the name on the primary profile/.test(builtAdd.note), "and is told when the handle was built from the name");
 

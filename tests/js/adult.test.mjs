@@ -135,7 +135,7 @@ const adult = adultOf(ev);
   const b = brief(ev, C), b0 = brief(base, A.withoutAdult(C));
   const line = "Adult and dating sites: 16 handles taken, 4 could not be checked. Existence only.";
   ok(b.includes(line) && b.filter((t) => /adult|dating/i.test(t)).length === 1, "the brief gets one neutral line");
-  ok(JSON.stringify(b.filter((t) => t !== line)) === JSON.stringify(b0) && /^1 linked account, 1 that exist and match, 0 that belong to a different person, and 1 unverified\./.test(b[0]), "and its account counts do not include them");
+  ok(JSON.stringify(b.filter((t) => t !== line)) === JSON.stringify(b0) && /^1 linked account, 1 match, 0 that belong to a different person, and 1 unverified\./.test(b[0]), "and its account counts do not include them");
   ok(!b0.some((t) => /adult|dating/i.test(t)), "a case without the mode has no such line");
   // the main view of the case: what follow-up sources and the AI are built from
   const main = A.withoutAdult({ ...C, enricher: { profiles: [{ platform: "Velvet Lounge", url: "https://velvetlounge.example/u/jdoe_example", display_name: "Jay", bio: "x" }, { platform: "Keybase", display_name: "J" }] }, platformCheck: { results: [{ platform: "Fansly", state: "found", url: "https://fansly.com/jdoe_example" }, { platform: "Reddit", state: "not_found" }] }, linkChecks: { "adult:crimson chat": { state: "verified", url: "https://crimsonchat.example/jdoe_example" }, "acct:keybase": { state: "blocked", url: "https://keybase.io/jdoe_example" } } });

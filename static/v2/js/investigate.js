@@ -368,9 +368,26 @@ function paintSummary(ev) {
   const brief = quiet ? { rows: [], actions: [] } : investigateBrief({ collected: state.collected, items, facts, identity: ev.identity, failed: failedSources(), incomplete: [...rows.filter((r) => r.state === "failed").map((r) => r.name), ...partialGaps(rows).map((r) => r.name), ...missing.map((k) => SRC_NAME[k] || k)], type: state.type, target: state.target, similarLine: ev.similarLine, first });
   // A person case has its next steps in their own ranked list, so the brief carries no buttons.
   renderBrief($("#brief"), $("#briefBody"), person() ? { ...brief, actions: [] } : brief);
+  if (!quiet) setFolds(brief.rows);
   paintAnalysis(ev);
   paintTrail();
 }
+// The three summaries above the findings are folded, so the findings come first. Each says its
+// main point on the closed line. "At a glance" starts open when it has something to check, and
+// always in a case with no identity or next steps. Set once per run: after that the reader decides.
+let foldKey = "";
+function setFolds(rows) {
+  $("#briefPeek").textContent = rows[0]?.text || "";
+  const key = `${state.type}|${state.target}|${state.ran}`;
+  if (key === foldKey) return;
+  foldKey = key;
+  $("#briefFold").open = !person() || rows.some((r) => r.level === "flag");
+  $("#analysisFold").open = false; $("#nextFold").open = false;
+}
+// Paper has no closed sections: they open for printing and go back afterwards.
+let printed = [];
+addEventListener("beforeprint", () => { printed = $$(".fold:not([open])"); for (const d of printed) d.open = true; });
+addEventListener("afterprint", () => { for (const d of printed) d.open = false; printed = []; });
 // What the evidence says and what to do next (analysis.js): rules only, and like the brief they
 // wait for the run to finish. Drawn with the summary and again when a step is parked or followed.
 const analysisOf = (ev) => caseAnalysis(ev, { collected: state.collected, target: state.target, type: state.type, failed: failedSources().map((f) => f.name) });
@@ -381,6 +398,8 @@ function paintAnalysis(ev = evidence()) {
   const more = was(".next-more:not(.next-held)"), held = was(".next-held");
   renderAnalysis($("#analysis"), $("#analysisBody"), a?.assessment);
   renderNext($("#nextSteps"), $("#nextBody"), a?.suggestions, { busy: archBusy, look: lookBusy, open: more, held });
+  $("#analysisPeek").textContent = a?.assessment?.headline?.split(". ")[0] || "";
+  $("#nextPeek").textContent = a?.suggestions?.top[0]?.title || "";
 }
 // How the case was reached. An earlier case is a button while it is still in History.
 function paintTrail() {
@@ -410,7 +429,7 @@ function renderTimeline(ev) {
       <span class="tl-meta"><span class="tl-when">${e.when}</span><span class="tl-src">${e.source}</span><span class="tl-basis ${e.basis}">${e.basis_text}</span></span>
     </li>`;
   const past = events.filter((e) => !e.future), future = events.filter((e) => e.future);
-  box.innerHTML = events.length ? `<p class="tl-note">Every date below was reported by a source in this run, for an account the findings file as Linked or Exists (matches). "Site record" means the site or the index wrote the date. "Self-declared" means the account holder, a commit or a key says so, and it can be false. A source that failed leaves a gap, not a clean record.</p>
+  box.innerHTML = events.length ? `<p class="tl-note">Every date below was reported by a source in this run, for an account the findings file as Linked or Matches. "Site record" means the site or the index wrote the date. "Self-declared" means the account holder, a commit or a key says so, and it can be false. A source that failed leaves a gap, not a clean record.</p>
     <ol class="tl">${past.map(row).join("")}<li class="tl-now"><span class="tl-year"></span><time datetime="${esc(today)}">${esc(today)}</time><b>Today</b></li>${future.map((e, i, all) => row(e, i, all)).join("")}</ol>`
     : `<p class="empty flat">${state.running ? "Collecting…" : "No dated facts in this case. Profiles that state when they were made, commits, keys and breaches supply them."}</p>`;
   // When the accounts are active: GitHub's public events, and the posts of each account whose

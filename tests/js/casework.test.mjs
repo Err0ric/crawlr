@@ -131,7 +131,9 @@ const an = (ev, c, t = H, ty = "username", failed = []) => caseAnalysis(ev, { co
 {
   const s = an(auto, U.collected).suggestions, all = [...s.top, ...s.more];
   ok(s.top.length === A.SUGGEST_CAP && s.more.length > 0 && all.every((x, i) => !i || all[i - 1].score >= x.score), "ranked by score, six shown and the rest behind a disclosure");
-  ok(s.top[0].id === "lead:handle:sam_rides" && s.top[0].action.kind === "pivot" && s.top[0].action.pivot === "investigate" && s.top[0].action.type === "username" && /the handle sam_rides/.test(s.top[0].action.via), "a handle a tied profile lists comes first, as one click that opens one case");
+  ok(s.top[0].id === "pick:others" && s.top[0].action.where === "identity", "who the case is about comes first when other people use the handle");
+  const second = s.top[1];
+  ok(second.id === "lead:handle:sam_rides" && second.action.kind === "pivot" && second.action.pivot === "investigate" && second.action.type === "username" && /the handle sam_rides/.test(second.action.via), "a handle a tied profile lists comes next, as one click that opens one case");
   const by = (re) => all.find((x) => re.test(x.id));
   ok(by(/^lead:domain:samexample\.example/).action.pivot === "recon" && by(/^archive:acct:mastodon/).action.kind === "archive" && by(/^check:two/).action.tier === "unverified" && by(/^open:acct:twitch/).action.link_kind === "templated_unverified" && by(/^similar:/).action.kind === "jump" && by(/^rerun:/).action.kind === "rerun" && by(/^pick:others/).action.kind === "focus", "each kind of step has the one control that does it");
   ok(/Chess\.com was rate limited/.test(by(/^rerun:/).reason) && /unknown, not absent/.test(by(/^open:/).reason), "a rate limit and a blocked site are said as unknown");
