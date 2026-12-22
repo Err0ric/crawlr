@@ -200,13 +200,14 @@ export function suggestNext(ev, { collected = {}, target = "", type = ev?.type |
   const out = [];
   const put = (s) => { if (!out.some((x) => x.id === s.id)) out.push(s); };
 
-  // 1. an identity the case could not settle
+  // 1. who the case is about, when the names under the handle leave that open. Always first: every
+  //    other step is about that person.
   const people = id.views.filter((v) => v.named);
   const unsettled = accounts.filter((i) => i.unsettled);
   if (!id.picked) {
     if (id.noPrimary && people.length) put({ id: "pick:none", score: 100, title: "Choose who this case is about", reason: `${people.length === 1 ? "One name appears" : `${people.length} names appear`} under this handle (${list(people.map((v) => v.label), 3)}) and nothing ties ${people.length === 1 ? "it" : "any of them"} to the target, so nobody was chosen. Pick the person you mean and the case is filed around them.`, action: { kind: "focus", where: "identity", label: "Go to the names" } });
-    else if (unsettled.length) put({ id: "pick:unsettled", score: 85, title: "Choose who this case is about", reason: `${unsettled.every((i) => i.unsettled.mixed) ? "The names on the primary identity do not settle" : "The primary identity carries only a one-word name, which cannot be compared with"} ${list(unsettled.map((i) => `${i.unsettled.name || "the name"} on ${i.what}`), 2)}. Pick the person you mean.`, action: { kind: "focus", where: "identity", label: "Go to the names" } });
-    else if (main && people.filter((v) => !v.primary && v.different).length) { const others = people.filter((v) => !v.primary && v.different); put({ id: "pick:others", score: 40, title: "Confirm who this case is about", reason: `${main.label} was chosen automatically. ${list(others.map((v) => v.label), 3)} ${others.length === 1 ? "uses" : "use"} this handle too. If you mean ${others.length === 1 ? "that person" : "one of them"}, pick the name and the case is filed around it.`, action: { kind: "focus", where: "identity", label: "Go to the names" } }); }
+    else if (unsettled.length) put({ id: "pick:unsettled", score: 99, title: "Choose who this case is about", reason: `${unsettled.every((i) => i.unsettled.mixed) ? "The names on the primary identity do not settle" : "The primary identity carries only a one-word name, which cannot be compared with"} ${list(unsettled.map((i) => `${i.unsettled.name || "the name"} on ${i.what}`), 2)}. Pick the person you mean.`, action: { kind: "focus", where: "identity", label: "Go to the names" } });
+    else if (main && people.filter((v) => !v.primary && v.different).length) { const others = people.filter((v) => !v.primary && v.different); put({ id: "pick:others", score: 98, title: "Confirm who this case is about", reason: `${main.label} was chosen automatically. ${list(others.map((v) => v.label), 3)} ${others.length === 1 ? "uses" : "use"} this handle too. If you mean ${others.length === 1 ? "that person" : "one of them"}, pick the name and the case is filed around it.`, action: { kind: "focus", where: "identity", label: "Go to the names" } }); }
   }
 
   // 2. leads: a handle or an address to investigate, a domain to open in Recon

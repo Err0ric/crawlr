@@ -103,7 +103,7 @@ const src = (f) => fs.readFileSync(new URL(`${J}${f}`, import.meta.url), "utf8")
   const only = { emailAccounts: { email: E.target, cached: false, accounts: [{ login: "tidepool-lab", how: "public_profile_email", account_type: "Organization" }, { login: "mara-two", how: "public_profile_email", account_type: "User" }], unattributed: null, keys: [], sources: { github_commits: { state: "none" }, github_users: { state: "ok", count: 2 }, openpgp: { state: "none" } } } };
   const a = an(only, E.target, "email").assessment;
   ok(a.strength === "none" && /^None\. No identity is established: accounts were reported, and no profile was read\.$/.test(a.headline) && a.lines.some((l) => /2 of 2 accounts were only reported by a tool and never read \(100% of the footprint\)/.test(l.text)), "with only search matches the assessment says nothing was read");
-  ok(/2 unverified/.test(text(briefOf(only, E.target, "email"))) && !/exist and match, [1-9]/.test(text(briefOf(only, E.target, "email"))), "and the brief counts them as unverified");
+  ok(/2 unverified/.test(text(briefOf(only, E.target, "email"))) && !/[1-9]\d* match/.test(text(briefOf(only, E.target, "email"))), "and the brief counts them as unverified");
 }
 
 // ---- 6. commits were returned and none could be counted: partial, never "not found" -------------------------
@@ -226,7 +226,7 @@ const src = (f) => fs.readFileSync(new URL(`${J}${f}`, import.meta.url), "utf8")
   const tiles = (o = {}) => investigateTiles({ items: ev.items, collected: E.collected, type: "email", ...o });
   const linked = tiles().find((t) => t.id === "linked"), b = text(briefOf(E.collected, E.target, "email", ev));
   ok(linked.value === 7 && linked.sub === "5 accounts and 2 keys, tied to this address" && !/primary identity/.test(linked.sub), "the Linked tile of an email case says what it counts: accounts and keys tied to the address");
-  ok(/^5 accounts and 2 keys tied to this address, 0 that exist and match, 0 that belong to a different person, and 3 unverified\. Tied to the address means a record says so/.test(b), "and the brief counts the same rows the tiles do");
+  ok(/^5 accounts and 2 keys tied to this address, 0 matches, 0 that belong to a different person, and 3 unverified\. Tied to the address means a record says so/.test(b), "and the brief counts the same rows the tiles do");
   ok(tiles().find((t) => t.id === "unverified").value === 3 && investigateTiles({ items: buildEvidence(U.collected, H, "username").items, collected: U.collected, type: "username" }).find((t) => t.id === "linked").sub === "tied to the primary identity", "a username case keeps its wording");
   ok(/Tied to this address by a record/.test(ledgerTiers(E.target, "email").find((t) => t.id === "linked").blurb) && /Tied to the primary identity/.test(ledgerTiers(H, "username").find((t) => t.id === "linked").blurb), "the Linked group says the same in an email case");
   const un = tiles({ partialKeys: ["emailAccounts"] }).find((t) => t.id === "unverified");
@@ -264,7 +264,7 @@ const src = (f) => fs.readFileSync(new URL(`${J}${f}`, import.meta.url), "utf8")
   ok(!/different people use this handle|Only the first is treated/.test(t) && /7 accounts belong to another person whose name conflicts with Petra Novak/.test(a), "and so are the other people under the handle");
   ok(b.rows.length <= 5 && /^Check first: See archived copies of the GitLab profile\. It is first under "Suggested next steps"\.$/.test(b.rows.at(-1).text), "the brief is short and ends on the one thing to check first");
   const auto = briefOf(U.collected, H, "username", undefined, { first: "Investigate sam_rides" });
-  ok(auto.rows.length <= 6 && /^4 linked accounts, 6 that exist and match/.test(auto.rows[0].text) && /Check first: Investigate sam_rides\./.test(auto.rows.at(-1).text), "with the automatic choice it is what was found, then the first step");
+  ok(auto.rows.length <= 6 && /^4 linked accounts, 6 matches/.test(auto.rows[0].text) && /Check first: Investigate sam_rides\./.test(auto.rows.at(-1).text), "with the automatic choice it is what was found, then the first step");
   ok(briefOf(E.collected, E.target, "email").rows.every((r) => !/could not be asked|Username tools were not run|are listed under the findings/.test(r.text)), "an email case's brief leaves the gaps and the lead explanations to the two panels");
   // A hash case has no assessment panel, so a failure is still said in its brief.
   ok(/1 source failed \(Hash lookup\)/.test(text(investigateBrief({ type: "hash", target: "x", failed: [{ name: "Hash lookup" }], facts: [], items: [], collected: {} }))), "a case with no assessment panel still names a failed source in its brief");

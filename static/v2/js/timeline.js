@@ -4,13 +4,13 @@
 //   - only dates a source in this run returned, each with the source and with whether the date
 //     is a record (the site or the index wrote it) or self-declared (the account holder, a
 //     commit or a key says so, and it can be false);
-//   - only accounts the ledger files as Linked or Exists (matches). A profile the identity rules
+//   - only accounts the ledger files as Linked or Matches. A profile the identity rules
 //     call a different person is left out, and one that nothing ties to the target says so.
 //     The ledger is filed against the primary identity, so after the investigator picks a person
 //     the timeline is that person's;
 //   - never an adult or dating site, and nothing from a similar handle;
 //   - post activity that was read on a click, under the same limits: the first and the last
-//     counted post of a reading, for a row filed Linked or Exists (matches) only.
+//     counted post of a reading, for a row filed Linked or Matches only.
 // Kept free of DOM code so the rules can be tested with plain node.
 
 import { sealLink, evidenceUrl, isDomain } from "./links.js";

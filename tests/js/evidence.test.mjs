@@ -17,7 +17,7 @@ const text = (b) => b.rows.map((r) => `${r.level}: ${r.text}`).join("\n");
 
 // ---- B. tiers ---------------------------------------------------------------------
 ok(TIERS.map((t) => t.id).join() === "flag,info,linked,matches,different,unverified,adult,lead,similar,hosts,noise", "tier order");
-ok(TIERS.filter((t) => ["linked", "matches", "different", "unverified", "noise"].includes(t.id)).map((t) => t.title).join("|") === "Linked|Unverified leads (profile read)|Exists (different person)|Unverified|Known noisy sites", "tier titles");
+ok(TIERS.filter((t) => ["linked", "matches", "different", "unverified", "noise"].includes(t.id)).map((t) => t.title).join("|") === "Linked|Matches|Different person|Unverified|Known noisy sites", "tier titles");
 ok(TIERS.find((t) => t.id === "matches").open === false && TIERS.find((t) => t.id === "linked").open === true, "a profile that only exists is a lead and its group is closed by default; Linked is open");
 ok(TIERS.find((t) => t.id === "different").open === false, "different people are collapsed by default");
 const tv = fx("torvalds"), er = fx("err0ric"), em = fx("email"), hs = fx("hash"), rc = fx("recon"), extra = fx("identity-extras");
@@ -46,7 +46,7 @@ const tv = fx("torvalds"), er = fx("err0ric"), em = fx("email"), hs = fx("hash")
   ok(/flag: \d+ accounts belong to \d+ other people whose name conflicts with Linus Torvalds/.test(says) && !/different people use this handle/.test(b), "the assessment counts people, not names, and the brief does not repeat it");
   ok(Number(says.match(/belong to (\d+) other people/)[1]) === ev.identity.views.filter((v) => v.different).length && ev.identity.views.filter((v) => v.different).length === new Set(tier(ev, "different").map((i) => i.person)).size, "it counts exactly the people the ledger calls different");
   ok(row(ev, "acct:steam").tier === "matches" && /name does not conflict/.test(row(ev, "acct:steam").meta) && !/GamerNine/.test(b), "a single nickname is not counted as another person");
-  ok(/1 linked account, \d+ that exist and match, \d+ that belong to a different person, and \d+ unverified/.test(b), "the brief uses the tier vocabulary");
+  ok(/1 linked account, \d+ match(es)?, \d+ that belong to a different person, and \d+ unverified/.test(b), "the brief uses the tier vocabulary");
   ok(/2 profiles carry the name "Linus Torvalds"/.test(b), "the brief says which profiles support the primary identity");
   // AI payload
   const acc = accountsFor(ev.items);

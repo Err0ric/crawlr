@@ -11,7 +11,7 @@
 //
 // Whose rows:
 //   yours     a row of the primary identity: filed Linked, or in the primary cluster
-//   check     a row filed "Exists (matches)" that nothing ties to the primary identity. It is
+//   check     a row filed "Matches" that nothing ties to the primary identity. It is
 //             probably yours, and each item that uses one says to check first.
 //   other     a row filed as a different person, and a Launchpad record nobody claimed. These
 //             are never "yours": they go into ONE item that says they may be someone else's.

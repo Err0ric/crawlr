@@ -174,17 +174,23 @@
       </div>
       <div class="identity" id="identity" hidden></div>
       <section class="brief" id="brief" hidden aria-labelledby="briefH">
-        <div class="brief-head"><h2 id="briefH">At a glance</h2><span class="tag">no AI</span></div>
-        <div id="briefBody"></div>
+        <details class="fold" id="briefFold">
+          <summary class="brief-head"><h2 id="briefH">At a glance</h2><span class="fold-peek" id="briefPeek"></span><span class="tag">no AI</span></summary>
+          <div id="briefBody"></div>
+        </details>
       </section>
       <div class="analysis-row" id="analysisRow">
         <section class="brief analysis" id="analysis" hidden aria-labelledby="analysisH">
-          <div class="brief-head"><h2 id="analysisH">What the evidence says</h2><span class="tag">rules, no AI</span></div>
-          <div id="analysisBody"></div>
+          <details class="fold" id="analysisFold">
+            <summary class="brief-head"><h2 id="analysisH">What the evidence says</h2><span class="fold-peek" id="analysisPeek"></span><span class="tag">rules, no AI</span></summary>
+            <div id="analysisBody"></div>
+          </details>
         </section>
         <section class="brief nextsteps" id="nextSteps" hidden aria-labelledby="nextH" tabindex="-1">
-          <div class="brief-head"><h2 id="nextH">Suggested next steps</h2><span class="tag">one hop per click</span></div>
-          <div id="nextBody"></div>
+          <details class="fold" id="nextFold">
+            <summary class="brief-head"><h2 id="nextH">Suggested next steps</h2><span class="fold-peek" id="nextPeek"></span><span class="tag">one hop per click</span></summary>
+            <div id="nextBody"></div>
+          </details>
         </section>
       </div>
     </section>

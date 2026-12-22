@@ -19,7 +19,7 @@ const panel = (collected, target, type, failed = []) => { const a = caseAnalysis
     maigret: { results: [{ site: "Bluesky", url: "https://bsky.app/profile/jdoe", verified: true, profile: { name: "J Doe" } }, { site: "Medium", url: "https://medium.com/@jdoe", verified: true, profile: { name: "Someone Else" } }, { site: "Facebook", url: "https://facebook.com/jdoe", verified: false }, { site: "Paypal", url: "https://paypal.me/jdoe", verified: false, profile: { name: "Ignored" } }] } };
   const b = run(col, "jdoe", "username", [{ name: "Holehe" }]), p = panel(col, "jdoe", "username", [{ name: "Holehe" }]);
   const t = text(b);
-  ok(/1 linked account, 1 that exist and match, 1 that belong to a different person, and 2 unverified/.test(t), "counts accounts by tier");
+  ok(/1 linked account, 1 match, 1 that belong to a different person, and 2 unverified/.test(t), "counts accounts by tier");
   ok(/flag: 1 account belongs to another person whose name conflicts with J Doe: Someone Else \(Medium\)\. Nothing is removed\./.test(p.says) && !/different (person|people)s? use this handle|Someone Else/.test(t), "another person under the handle is said in the assessment, once, and not again in the brief");
   ok(!/Ignored/.test(t), "ignores names from unverified hits");
   ok(p.next.some((x) => x.id === "check:two" && /^Check the 2 accounts two tools agree on$/.test(x.title) && /nothing was read/.test(x.reason)) && !/reported by two tools/.test(t), "two-tool agreement is a suggested step, not called verified, and not repeated in the brief");

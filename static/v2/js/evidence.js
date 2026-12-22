@@ -117,7 +117,7 @@ const ACCOUNT_TIERS = ["linked", "matches", "different", "unverified"];
 const PC_OWN = new Set(["reddit", "discord"]);
 // A "not found" that a site can also give for an account that exists: Instagram's "page not
 // available", and any answer the check itself marks so (hidden_possible).
-const maybeHidden = (r) => r.state === "not_found" && !PC_OWN.has(canonSite(r.platform)) && (canonSite(r.platform) === "instagram" || r.hidden_possible === true);
+export const maybeHidden = (r) => r.state === "not_found" && !PC_OWN.has(canonSite(r.platform)) && (canonSite(r.platform) === "instagram" || r.hidden_possible === true);
 
 // ---- email ---------------------------------------------------------------------------
 // A mail provider's own hosts say nothing about one of its users, so the domain harvest is
@@ -757,7 +757,7 @@ export function buildEvidence(collected, target, typeArg) {
   // A profile is part of the case only when it was added and still lines up with the case's own
   // profiles, evaluated here from the data: "added" in a stored case is never taken on trust.
   // It is then a row and nothing more. It joins no cluster, changes no label, fact, picture or
-  // tier, and is placed by its own line-up: Linked for a picture or a link, Exists (matches) for
+  // tier, and is placed by its own line-up: Linked for a picture or a link, Matches for
   // a full name. Its facts are kept apart (see `added` in the result).
   const simBase = similarBase(target, type);
   const primaryName = primary?.named ? primary.label : "";
@@ -1180,8 +1180,8 @@ export const TIERS = [
   { id: "linked",     title: "Linked",                    cls: "confirmed", open: true,  blurb: "Tied to the primary identity by a strong signal (a cross-link, the same avatar, a shared personal site, the same email address or PGP key), or the authoritative record for the target itself. Each row says which." },
   // Closed by default: a profile that exists under the handle is a lead until a strong signal
   // ties it to the person. The page opens it when a case has nothing Linked to show instead.
-  { id: "matches",    title: "Unverified leads (profile read)", cls: "possible", open: false, blurb: "A profile was read under this handle and nothing ties it to the primary identity: no cross-link, no shared picture, page, address or key. Its name fits, or it carries no name that conflicts. That is a lead, not a match: open the ones that matter and look for a tie." },
-  { id: "different",  title: "Exists (different person)", cls: "",          open: false, blurb: "A profile was read, and the name on it conflicts with the primary identity. These are other people who use the same handle. Nothing is removed: each row asks you to check whether that person is connected to the one this case is about." },
+  { id: "matches",    title: "Matches", cls: "possible", open: false, blurb: "A profile was read under this handle and nothing ties it to the primary identity: no cross-link, no shared picture, page, address or key. Its name fits, or it carries no name that conflicts. That is a lead, not proof: open the ones that matter and look for a tie." },
+  { id: "different",  title: "Different person", cls: "",          open: false, blurb: "A profile was read, and the name on it conflicts with the primary identity. These are other people who use the same handle. Nothing is removed: each row asks you to check whether that person is connected to the one this case is about." },
   { id: "unverified", title: "Unverified",                cls: "",          open: true,  blurb: "A tool reported the handle and nothing was read, or the site blocked the check. Many sites answer yes to any name. Open and check before relying on one." },
   { id: "adult",      title: ADULT_GROUP,                 cls: "",          open: false, blurb: `${ADULT_NOTICE} Each row says how it is known. Nothing here is tied to the target unless the row says a page of the person's own lists the account, and no picture or post is ever loaded.` },
   { id: "lead",       title: "Leads from profiles",       cls: "",          open: true,  blurb: "Handles, addresses, domains and links found on the profiles above. Each says where it came from. They are places to look next, not findings about this target, and nothing is followed until you click." },

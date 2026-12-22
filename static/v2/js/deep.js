@@ -464,7 +464,7 @@ function commitDetail(a) {
 //   Unverified   an account GitHub's user search matched to the address (reported: the profile
 //                was not read, so nothing confirms it shows the address), and commits that carry
 //                the address and that GitHub ties to no account
-// A search match is never "Exists (matches)": that group is for profiles that were read.
+// A search match is never "Matches": that group is for profiles that were read.
 export function emailAccountItems(d) {
   const r = readEmailAccounts(d);
   if (!r || failed(r)) return [];
