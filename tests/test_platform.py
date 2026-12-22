@@ -426,6 +426,18 @@ def test_found_and_not_found_are_cached_for_a_day_and_nothing_else_is(monkeypatc
     assert any("instagram.com/torvalds" in c for c in calls)
 
 
+def test_asking_again_does_not_give_back_a_kept_not_found(monkeypatch):
+    pages = {"instagram.com/instagram": (200, fx("instagram_found.html").replace("torvalds", "instagram")), "instagram.com/torvalds": (200, fx("instagram_error_page.html"))}
+    calls = []
+    control_world(monkeypatch, pages, calls)
+    ask = lambda **kw: by_platform(asyncio.run(pc.run_platform_check("torvalds", only=("Instagram",), **kw)))["Instagram"]["state"]
+    assert ask() == "not_found"
+    pages["instagram.com/torvalds"] = (200, fx("instagram_found.html"))
+    assert ask() == "not_found" and ask(again=True) == "found"
+    before = len(calls)
+    assert ask(again=True) == "found" and len(calls) == before           # a kept reading is still given back
+
+
 def test_the_cache_is_bounded(monkeypatch):
     monkeypatch.setattr(pc, "CACHE_MAX", 3)
     for i in range(6):
@@ -660,8 +672,9 @@ def test_one_platform_can_be_asked_again(monkeypatch):
     assert {"Instagram", "Reddit"} <= platform_names()
     seen = []
 
-    async def fake(username, sherlock_sites=None, timeout=0, only=None):
+    async def fake(username, sherlock_sites=None, timeout=0, only=None, again=False):
         seen.append((sherlock_sites, only))
+        assert again is True
         return {"username": username, "results": [{"platform": n, "state": "blocked"} for n in only or ()]}
 
     monkeypatch.setattr(recon, "run_platform_check", fake)

@@ -4,7 +4,7 @@ globalThis.location = { origin: "https://crawlr.lol" };
 globalThis.document = { addEventListener() {} };
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 const J = "../../static/v2/js/";
-const { carryEarlierReads, carrySource, EARLIER_MAX_DAYS, linkHubPages, mergePlatformRetry } = await import(J + "deep.js");
+const { carryEarlierReads, carrySource, EARLIER_MAX_DAYS, linkHubPages, markLastRead, ownRuns, mergePlatformRetry } = await import(J + "deep.js");
 const { buildEvidence, isFinding, storedCase } = await import(J + "evidence.js");
 const { evSrc } = await import(J + "workbench.js");
 let bad = 0, n = 0;
@@ -53,6 +53,26 @@ const fact = (pc) => buildEvidence({ github: { found: true, username: H, profile
 ok(/Instagram \(read 2026-12-19\)/.test(fact(kept)) && !/\(read /.test(fact(before)), "a fact that rests on an earlier reading names the day beside its source");
 const li = (o) => buildEvidence({ platformCheck: { results: [{ platform: "LinkedIn", url: `https://www.linkedin.com/in/${H}`, state: "blocked", evidence: "x", ...o }] } }, H, "username").items.find((i) => i.key === "acct:linkedin");
 ok(li({}).pcRetry === "LinkedIn" && li({ asked: false }) && !li({ asked: false }).pcRetry, "a site the check never asks is listed without a Try again");
+
+// a page the site calls unavailable: the row stays only with another sign that the account exists
+const { rowCertainty } = await import(J + "present.js");
+const goneRow = { platform: "Instagram", url: found.url, state: "not_found", found: false, evidence: "Instagram's page-not-available page", display_name: "" }, gone = { results: [goneRow] };
+const igOf = (c) => buildEvidence(c, H, "username"), igRow = (c) => igOf(c).items.find((i) => i.key === "acct:instagram");
+const GH = { found: true, username: H, profile_url: `https://github.com/${H}`, name: "Sam Example", bio: "dev" };
+const old1 = run({ timestamp: TS - 3 * DAY, results: { platformCheck: { results: [found] } } }), missed = run({ timestamp: TS, results: { platformCheck: gone } });
+const day = markLastRead(gone, ownRuns([missed, old1], H));
+ok(day.results[0].state === "not_found" && day.results[0].last_read_at === TS - 3 * DAY && !day.results[0].bio && !day.results[0].display_name, "not found stays not found: only the day an earlier run read it is added, also past a run that missed it");
+ok(markLastRead(gone, ownRuns([missed, { ...old1, imported: 1 }], H)) === gone && markLastRead(gone, ownRuns([{ ...old1, timestamp: TS - 60 * DAY }], H)) === gone && markLastRead(gone, []) === gone && markLastRead(null, []) === null, "a day from an opened case file, or from long ago, is not used");
+const seen = igRow({ github: GH, platformCheck: day });
+ok(seen && seen.tier === "unverified" && /^read on 2026-12-16 · The site says this page is not available/.test(seen.meta) && seen.pcRetry === "Instagram" && rowCertainty(seen).word === "Page unavailable" && rowCertainty(seen).line === "dashed" && !igOf({ github: GH, platformCheck: day }).facts.some((f) => /Instagram/.test(f.source)), "a page a recent run read keeps its row, unverified and dashed, with Try again, and gives no fact");
+ok(!igRow({ github: GH, platformCheck: gone }), "with no other sign of the account there is no row");
+for (const [name, gh] of [["written in the bio", { ...GH, bio: `ig: instagram.com/${H}` }], ["as the website", { ...GH, blog: `https://instagram.com/${H}/` }]]) {
+  const own = igRow({ github: gh, platformCheck: gone });
+  ok(own && own.tier === "linked" && /^linked from this person's own GitHub profile · The site says/.test(own.meta) && own.url === found.url && rowCertainty(own).line === "dashed", `an address the person's own profile links to is Linked and still says the page was not read (${name})`);
+}
+ok(!igRow({ github: { ...GH, bio: `instagram.com/${H}.other and instagram.com/${H}2` }, platformCheck: gone }), "a longer handle in the bio is another account");
+ok(!igRow({ github: GH, profiles: { profiles: [{ source: "keybase", site: "Keybase", handle: H, url: `https://keybase.io/${H}`, state: "found", display_name: "Bob Marsh", bio: "", links: [found.url], accounts: [] }], sources: {} }, platformCheck: gone }), "a link on a different person's profile keeps no row");
+ok(mergePlatformRetry(kept, { results: [goneRow] }, T2).results[0].last_read_at === TS && mergePlatformRetry({ results: day.results }, { results: [goneRow] }, T2).results[0].last_read_at === TS - 3 * DAY && !mergePlatformRetry({ results: [wall] }, { results: [goneRow] }, T2).results[0].last_read_at, "asking again and getting the same answer keeps the day it was last read");
 
 // the link pages read again for other links: those under the handle, then those a bio named
 const lpage = (source, site, handle, url) => ({ source, site, handle, url, state: "found", display_name: "Sam", bio: "", links: ["https://example.net/a"], accounts: [] });

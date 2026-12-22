@@ -240,7 +240,7 @@ async def platform_check(req: PlatformCheckRequest, request: Request):
         only = tuple(n for n in dict.fromkeys(req.only) if n in names)
         if not only:
             raise HTTPException(status_code=400, detail="That is not a platform this check asks.")
-        return _noted(username, "platform_check", await run_platform_check(username, None, only=only), partial=True)
+        return _noted(username, "platform_check", await run_platform_check(username, None, only=only, again=True), partial=True)
     return _noted(username, "platform_check", await run_platform_check(username, req.sherlock_sites))
 
 

@@ -620,7 +620,7 @@ def test_asking_one_platform_again_over_http_leaves_the_pass_closed(monkeypatch)
     import main
     import routers.recon as recon
 
-    async def fake(username, sherlock_sites=None, timeout=0, only=None):
+    async def fake(username, sherlock_sites=None, timeout=0, only=None, again=False):
         return {"username": username, "results": [{"platform": n, "state": "blocked"} for n in only or ("Reddit",)]}
     monkeypatch.setattr(recon, "run_platform_check", fake)
     with TestClient(main.app, client=("partial-check.test", 50009), base_url="https://testserver") as c:

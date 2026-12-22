@@ -24,11 +24,14 @@ export const certaintyOf = (tier) => CERTAINTY[tier] || { word: "", tone: "", li
 //   blocked, or could not be checked: unchanged, dashed "Unverified" (the reason is on the row)
 //   handle taken     a sign-up check said the handle is in use and nothing was read: dashed, like
 //                    every row nothing read, with its own words
+//   page unavailable   the site says so, and it can say so for an account that exists: dashed,
+//                    because nothing was read, also where the person's own profile links to it
 //   not a claimed account   Launchpad's record for a name nobody claimed (the site made it by
 //                    itself): dashed, with its own words. It is nobody's account.
 export function rowCertainty(it) {
   const c = certaintyOf(it?.tier);
   if (it?.tier === "unverified" && it.taken) return { word: "Handle taken", tone: "unverified", line: "dashed" };
+  if (it?.unavailable && (it.tier === "unverified" || it.tier === "linked")) return { word: "Page unavailable", tone: c.tone, line: "dashed" };
   if (it?.tier === "unverified" && it.unclaimed) return { word: "Not a claimed account", tone: "unverified", line: "dashed" };
   if (it?.tier === "unverified" && it.check === "verified") return { word: "Page checked", tone: "", line: "solid", checked: true };
   if (it?.tier === "unverified" && (it.check === "not_found" || it.gone)) return { word: "Page not found", tone: "", line: "solid", gone: true };

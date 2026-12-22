@@ -55,7 +55,7 @@
 // carries a check: whether that person is connected to the one the case is about.
 
 import { cardSnippet, safeThumb } from "./present.js";
-import { classifyLink, sealLink, sealFact, readChecks, applyCheck, markUnsendable, evidenceUrl, REGISTERED_HINT, BREACH_HINT, BLOCKED_HINT, PC_GONE, REDDIT_HINT, REDDIT_HIDDEN, TAKEN_TEXT, TAKEN_GENERIC, TAKEN_NOTE, mdLink, mdNote, askedAsText } from "./links.js";
+import { classifyLink, sealLink, sealFact, readChecks, applyCheck, markUnsendable, evidenceUrl, REGISTERED_HINT, BREACH_HINT, BLOCKED_HINT, PC_GONE, PC_UNAVAILABLE, REDDIT_HINT, REDDIT_HIDDEN, TAKEN_TEXT, TAKEN_GENERIC, TAKEN_NOTE, mdLink, mdNote, askedAsText } from "./links.js";
 import { sweepGate, sameRoot, evaluateSimilar, addedProfiles, similarItems, similarBrief, similarBase, similarHandles, fromFile, readSweep, SIMILAR_GROUP, SIMILAR_BLURB, SIMILAR_SOURCE } from "./similar.js";
 import { TYPE_LABEL } from "./core.js";
 import { clusterIdentities, standing, meaningfulName, nameTokens, looksBoilerplate, linkParts, urlsIn, readPick } from "./identity.js";
@@ -115,6 +115,9 @@ export const isFinding = (it) => it.tier !== "lead" && it.tier !== "similar" && 
 const ACCOUNT_TIERS = ["linked", "matches", "different", "unverified"];
 // Sites the platform check asks directly, where its answer stands in for a username tool's.
 const PC_OWN = new Set(["reddit", "discord"]);
+// A "not found" that a site can also give for an account that exists: Instagram's "page not
+// available", and any answer the check itself marks so (hidden_possible).
+const maybeHidden = (r) => r.state === "not_found" && !PC_OWN.has(canonSite(r.platform)) && (canonSite(r.platform) === "instagram" || r.hidden_possible === true);
 
 // ---- email ---------------------------------------------------------------------------
 // A mail provider's own hosts say nothing about one of its users, so the domain harvest is
@@ -678,9 +681,10 @@ export function buildEvidence(collected, target, typeArg) {
   // Every other platform: the check's "no such account" does not remove a tool's report, it is
   // said on the row. Its "blocked" and "could not tell" rows get the hint to look by hand.
   const pcGone = new Set(pcRows.filter((r) => !PC_OWN.has(canonSite(r.platform)) && r.state === "not_found").map((r) => canonSite(r.platform)));
+  const pcMaybe = new Map(pcRows.filter(maybeHidden).map((r) => [canonSite(r.platform), r]));
   const pcShut = new Set(pcRows.filter((r) => r.state === "blocked" || r.state === "unknown").map((r) => `acct:${canonSite(r.platform)}`));
   // "Try again" is offered only for a site the check asks (asked: false is one it never does).
-  const pcAgain = new Map(pcRows.filter((r) => r.asked !== false && (r.state === "blocked" || r.state === "unknown" || (r.state === "found" && r.now_state))).map((r) => [`acct:${canonSite(r.platform)}`, String(r.platform).slice(0, 60)]));
+  const pcAgain = new Map(pcRows.filter((r) => r.asked !== false && (r.state === "blocked" || r.state === "unknown" || maybeHidden(r) || (r.state === "found" && r.now_state))).map((r) => [`acct:${canonSite(r.platform)}`, String(r.platform).slice(0, 60)]));
   const pcEarlier = new Map(pcRows.filter((r) => r.state === "found" && r.now_state && Number(r.earlier_at) > 0).map((r) => [`acct:${canonSite(r.platform)}`, { day: new Date(Number(r.earlier_at)).toISOString().slice(0, 10), now: r.now_state === "blocked" ? "blocked" : "unknown" }]));
   const cited = [];
   // --- profile sources: the site's own record was read -----------------------------------
@@ -697,7 +701,7 @@ export function buildEvidence(collected, target, typeArg) {
       // report of Reddit is kept, unverified, with that said.
       if (pcOwn.get(cs0) === "not_found" && pcSoft.has(cs0) && !r.verified) { addAccount(r.site || r.name || "", { source: src, url: pcSoft.get(cs0), kind: "reported", meta: REDDIT_HIDDEN }); cited.push([cs0, src]); continue; }
       if (pcOwn.has(cs0) && !r.verified) { if (pcOwn.get(cs0) !== "not_found") cited.push([cs0, src]); continue; }
-      addAccount(r.site || r.name || "", { source: src, url: r.url, kind: noisy ? "noise" : r.verified ? "read" : "reported", meta: noisy || r.verified ? "" : [pcGone.has(cs0) ? PC_GONE : "", r.category || "", askedAsText(r.searched_as)].filter(Boolean).join(" · ") });
+      addAccount(r.site || r.name || "", { source: src, url: r.url, kind: noisy ? "noise" : r.verified ? "read" : "reported", meta: noisy || r.verified ? "" : [pcMaybe.has(cs0) ? PC_UNAVAILABLE : pcGone.has(cs0) ? PC_GONE : "", r.category || "", askedAsText(r.searched_as)].filter(Boolean).join(" · ") });
     }
   }
   // --- registration checks for the searched email --------------------------------------
@@ -714,7 +718,8 @@ export function buildEvidence(collected, target, typeArg) {
     else if (r.state === "unknown") addAccount(r.platform, { source: "Platform check", url: r.url, kind: "reported", meta: `Could not tell${why}` });
     // Old shape: a bare 200 on the profile URL, which these sites often give for any name.
     else if (r.state === undefined && r.found === true) addAccount(r.platform, { source: "Platform check", url: r.url, kind: "reported", meta: "profile URL answered, check by hand" });
-    // not_found adds nothing.
+    // not_found adds nothing here. One that may be a hidden account is looked at below, once it
+    // is known which profiles are the person's own.
   }
   for (const [cs, src] of cited) { const row = accounts.get(cs); if (row) { row.pcOwn = pcOwn.get(cs); if (!row.sources.includes(src)) row.sources.push(src); } }
   for (const [cs, st] of pcOwn) { const row = accounts.get(cs); if (row) row.pcOwn = st; }
@@ -768,6 +773,21 @@ export function buildEvidence(collected, target, typeArg) {
     byId.set(p.id, p); rel.set(p.id, { tier: p.similar.tier, why: "", inPrimary: false });
   }
 
+  // A page the site calls unavailable keeps its row when the case has another sign that the
+  // account exists: a profile tied to the person links to this very address, or a recent run
+  // read it. The site's answer stands on the row, and nothing is read into the case from it.
+  const ownPage = (p) => { const r = rel.get(p.id); return !!r && (r.tier === "linked" || (r.inPrimary && (p.id === primary.anchorId || primary.strongIds.includes(p.id)))); };
+  const typed = (text, key) => new RegExp(`(?:^|[^a-z0-9.-])(?:www\\.)?${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9_-]|\\.[a-z0-9])`, "i").test(String(text || ""));     // an address written without https://
+  for (const [cs, r] of pcMaybe) {
+    const key = linkParts(r.url)?.key, day = Number(r.last_read_at) > 0 ? new Date(Number(r.last_read_at)).toISOString().slice(0, 10) : "";
+    if (!key || accounts.get(cs)?.kinds.has("read")) continue;
+    const from = person ? profiles.filter((p) => ownPage(p) && ([...p.leads.filter((l) => l.kind === "url").map((l) => l.value), ...p.links, ...p.websites, ...p.accounts.map((a) => a.url)].some((u) => linkParts(u)?.key === key) || typed(p.bio, key))).map((p) => p.site) : [];
+    if (!from.length && !day && !accounts.has(cs)) continue;
+    // Where a tool's report made the row, that report already carries the site's answer.
+    if (!accounts.has(cs)) addAccount(r.platform, { source: "Platform check", url: r.url, kind: "reported", meta: PC_UNAVAILABLE });
+    accounts.get(cs).unavailable = { from: from.slice(0, 3), day };
+  }
+
   const checks = readChecks(c.linkChecks);
   for (const row of accounts.values()) {
     const p = byId.get(row.key), r = rel.get(row.key);
@@ -812,8 +832,9 @@ export function buildEvidence(collected, target, typeArg) {
       row.meta = Object.hasOwn(TAKEN_TEXT, row.key.slice(5)) ? TAKEN_TEXT[row.key.slice(5)] : TAKEN_GENERIC;
     } else if (row.kinds.has("read") || row.kinds.has("reported")) {
       // "read" with no profile left means the only reader was a noisy site's extractor.
-      row.tier = "unverified";
-      row.meta = [...new Set(reported)].join(" · ");
+      row.tier = row.unavailable?.from.length ? "linked" : "unverified";
+      const u = row.unavailable;
+      row.meta = [u?.from.length ? `linked from this person's own ${u.from.join(", ")} profile${u.from.length > 1 ? "s" : ""}` : "", u?.day ? `read on ${u.day}` : "", ...new Set(reported)].filter(Boolean).join(" · ");
     } else {
       row.tier = "noise"; row.meta = "";
     }
@@ -854,6 +875,8 @@ export function buildEvidence(collected, target, typeArg) {
       if (!read && row.pcOwn && row.card.basis) { const tools = row.sources.filter((x) => x !== "Platform check"); row.card.basis = tools.length ? `Reported by ${tools.join(", ")}. Nothing was read.` : "Nothing was read."; }
       // A taken handle: the card says what the sign-up check said, and nothing about a profile.
       if (row.taken) row.card = { handle: String(searchedHandle || ""), facts: [], bio: "", basis: row.meta, why: "", note: "" };
+      // A page the site calls unavailable: why the row is kept, and what the site said.
+      if (row.unavailable && !read) row.card = { handle: String(searchedHandle || ""), facts: [], bio: "", basis: `${PC_UNAVAILABLE}.`, why: [row.unavailable.from.length ? `linked from this person's own ${row.unavailable.from.join(", ")}` : "", row.unavailable.day ? `last read on ${row.unavailable.day}` : ""].filter(Boolean).join(", "), note: "" };
       // A record nobody claimed: the card says what Launchpad's record is, and shows nothing from it.
       if (row.unclaimed) row.card = { handle: String(searchedHandle || ""), facts: [], bio: "", basis: UNCLAIMED_TEXT, why: "", note: "" };
       if (read && p.note === "suspended") row.card.note = "The site marks this account as suspended.";
@@ -1035,7 +1058,7 @@ export function buildEvidence(collected, target, typeArg) {
   // A linked account is "corroborated" only when the page that lists it is one this case ties to
   // the person: the record the primary identity rests on, or a profile (or link page) joined to it
   // by a strong signal. A name that fits is not enough: many people share one.
-  const tiedPages = new Set(person ? profiles.filter((p) => { const r = rel.get(p.id); return r && (r.tier === "linked" || (r.inPrimary && (p.id === primary.anchorId || primary.strongIds.includes(p.id)))); }).map((p) => linkParts(p.url)?.key).filter(Boolean) : []);
+  const tiedPages = new Set(person ? profiles.filter(ownPage).map((p) => linkParts(p.url)?.key).filter(Boolean) : []);
   for (const r of adultRows(collected, target, type, { tied: (u) => tiedPages.has(linkParts(u)?.key) })) items.push(r);
 
   // --- leads --------------------------------------------------------------------------
