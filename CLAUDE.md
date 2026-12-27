@@ -99,7 +99,7 @@ CI (`.github/workflows/ci.yml`) runs the same on Python 3.11. Use 3.11 locally t
 - Follow `static/v2/DESIGN.md` tokens and copy rules. Update it when a design decision changes.
 - Line style carries certainty everywhere: solid means a source read or checked it, dashed means reported and unchecked. Purple is for the primary action, the brand, the active mode and focus rings only.
 - A profile picture is shown only from the thumbnail the avatar comparison returns (`safeThumb` in `static/v2/js/present.js`). Never hotlink one, and never request a favicon or any image for an adult or dating row or a name candidate.
-- New modules: add the module in `modules/`, the endpoint in a router (with a `RATE_LIMITS` entry if it is expensive), a test in `tests/`, and a row in the README module table.
+- New modules: add the module in `modules/`, the endpoint in a router (with a `RATE_LIMITS` entry if it is expensive), a test in `tests/`, and a row in the matching README table ("Investigate sources" or "Recon sources").
 - New colors or text styles: add them as tokens for both themes and keep `node tests/js/contrast.test.mjs` passing.
 - Keep the responsible-use consent gate. Active techniques (anything that may notify the target) stay off by default and labeled. They are session modes like the adult one: never stored, off on every page load, each with its own switch and first-use confirmation ("Active techniques" in Investigate, "Port scan" in Recon), and one never switches on the other.
 - Ask Eric before adding a paid service, a new third-party data source, or a heavy dependency.
