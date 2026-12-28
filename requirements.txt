@@ -1,6 +1,6 @@
 # Pinned 2026-10-17. Dependabot keeps these current (see .github/dependabot.yml).
-fastapi==0.165.1
-uvicorn[standard]==0.55.0
+fastapi==0.168.5
+uvicorn[standard]==0.58.0
 anthropic==1.15.0
 httpx==0.29.0
 python-whois==0.9.6
@@ -21,4 +21,4 @@ python-nmap==0.7.1
 # and to whom a number range was assigned. Pure Python, Apache 2.0, and it needs no network:
 # every table ships inside the package (about 48 MB on disk). Only the short-lived worker
 # (modules/phone_worker.py) imports it; the web process never does.
-phonenumbers==9.0.45
+phonenumbers==9.0.46
