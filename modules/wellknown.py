@@ -4,19 +4,27 @@ Files a site publishes about itself: security.txt, robots.txt, and the favicon.
 Three small requests to the target's web server, each through the outbound guard.
 robots.txt often names the paths an owner would rather not have indexed; the favicon
 hash lets an investigator find other hosts serving the same icon in Shodan.
+
+At most MAX_BYTES of each file are read (core.capfetch) and the whole call has DEADLINE
+seconds. An icon longer than that is left out: the hash of part of a file matches nothing.
 """
 
+import asyncio
 import base64
 import hashlib
 import re
 
 import httpx
 
+from core import charset
+from core.capfetch import BadEncoding, CappedTransport, was_capped
 from core.errors import error_fields
 from core.netguard import BlockedTarget, safe_fetch
 
 UA = "Mozilla/5.0 (compatible; CrawlR/1.0; +https://crawlr.lol)"
 MAX_BYTES = 300_000
+TIMEOUT = 10                  # seconds per connect or read
+DEADLINE = 40                 # seconds for the whole call
 INTERESTING = re.compile(r"admin|login|signin|backup|\.bak|\.sql|\.zip|\.env|\.git|config|internal|private|staging|dev\b|test\b|api|graphql|swagger|debug|phpinfo|wp-admin|cgi-bin|dashboard|console|upload|secret|token|\.json|\.xml|\.log", re.I)
 
 
@@ -73,17 +81,18 @@ def parse_security_txt(text: str) -> dict:
 
 
 def parse_robots(text: str) -> dict:
-    disallow, sitemaps = [], []
+    paths, maps = {}, {}          # dicts keep the order and drop repeats without a scan of the list
     for line in text.splitlines():
         line = line.split("#", 1)[0].strip()
         k, sep, v = line.partition(":")
         v = v.strip()
         if not sep or not v:
             continue
-        if k.strip().lower() == "disallow" and v != "/" and v not in disallow:
-            disallow.append(v[:200])
-        elif k.strip().lower() == "sitemap" and v not in sitemaps:
-            sitemaps.append(v[:300])
+        if k.strip().lower() == "disallow" and v != "/":
+            paths.setdefault(v[:200])
+        elif k.strip().lower() == "sitemap":
+            maps.setdefault(v[:300])
+    disallow, sitemaps = list(paths), list(maps)
     return {
         "disallow_count": len(disallow),
         "interesting": [p for p in disallow if INTERESTING.search(p)][:40],
@@ -92,35 +101,46 @@ def parse_robots(text: str) -> dict:
     }
 
 
-async def _get(client: httpx.AsyncClient, url: str):
-    got = await safe_fetch(client, url, headers={"User-Agent": UA}, max_redirects=4)
+def _inner_transport() -> httpx.AsyncBaseTransport:
+    """The real network transport. Tests replace this with a mock."""
+    return httpx.AsyncHTTPTransport()
+
+
+async def _get(client: httpx.AsyncClient, url: str) -> httpx.Response:
+    # Only gzip is asked for: it is the one compression the cap can bound.
+    got = await safe_fetch(client, url, headers={"User-Agent": UA, "Accept-Encoding": "gzip"}, max_redirects=4)
     return got.response
+
+
+def _text(r: httpx.Response) -> str:
+    return charset.decode(r.content, r.headers.get("content-type", "")) if r.status_code == 200 else ""
 
 
 async def run_wellknown(domain: str) -> dict:
     out: dict = {"domain": domain, "found": False, "security_txt": None, "robots": None, "favicon": None}
     base = f"https://{domain}"
-    async with httpx.AsyncClient(timeout=10) as client:
-        try:
+    transport = CappedTransport(_inner_transport(), MAX_BYTES, truncate=True)
+    try:
+        async with asyncio.timeout(DEADLINE), httpx.AsyncClient(transport=transport, timeout=TIMEOUT) as client:
             for path in ("/.well-known/security.txt", "/security.txt"):
-                r = await _get(client, base + path)
-                body = r.text[:MAX_BYTES] if r.status_code == 200 else ""
+                body = _text(await _get(client, base + path))
                 if body and "contact:" in body.lower() and "<html" not in body[:300].lower():
                     out["security_txt"] = {"url": base + path, **parse_security_txt(body)}
                     break
             r = await _get(client, base + "/robots.txt")
-            if r.status_code == 200 and "<html" not in r.text[:300].lower():
-                out["robots"] = parse_robots(r.text[:MAX_BYTES])
+            body = _text(r)
+            if r.status_code == 200 and "<html" not in body[:300].lower():
+                out["robots"] = parse_robots(body)
             r = await _get(client, base + "/favicon.ico")
-            data = r.content[:MAX_BYTES] if r.status_code == 200 else b""
-            if data and not data[:200].lstrip().lower().startswith((b"<!doctype", b"<html")):
+            data = r.content if r.status_code == 200 else b""
+            if data and not data[:200].lstrip().lower().startswith((b"<!doctype", b"<html")) and not was_capped(r):
                 h = favicon_hash(data)
                 out["favicon"] = {
                     "hash": h, "md5": hashlib.md5(data).hexdigest(), "bytes": len(data),
                     "shodan_query": f"http.favicon.hash:{h}",
                 }
-        except (BlockedTarget, httpx.HTTPError, LookupError, OSError) as e:
-            if not (out["security_txt"] or out["robots"] or out["favicon"]):
-                return {**out, **error_fields(e)}
+    except (BadEncoding, BlockedTarget, httpx.HTTPError, LookupError, OSError) as e:      # OSError holds the deadline's TimeoutError
+        if not (out["security_txt"] or out["robots"] or out["favicon"]):
+            return {**out, **error_fields(e)}
     out["found"] = bool(out["security_txt"] or out["robots"] or out["favicon"])
     return out

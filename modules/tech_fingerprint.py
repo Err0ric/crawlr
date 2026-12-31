@@ -1,8 +1,23 @@
-import httpx
+"""
+What a site is built with, matched on the headers and the markup of its home page.
+
+One guarded GET, redirects followed. At most MAX_BYTES of the page are read (core.capfetch),
+the call has DEADLINE seconds, and the matching runs on the parse pool (core.parsepool).
+"""
+
+import asyncio
 import re
 
+import httpx
+
+from core import charset, parsepool
+from core.capfetch import CappedTransport, release
 from core.errors import error_fields
 from core.netguard import safe_fetch
+
+MAX_BYTES = 1_500_000
+TIMEOUT = 10                  # seconds per connect or read
+DEADLINE = 25                 # seconds for the fetch, its redirects included
 
 
 SIGNATURES = {
@@ -91,6 +106,32 @@ SECURITY_HEADERS = [
 ]
 
 
+def _inner_transport() -> httpx.AsyncBaseTransport:
+    """The real network transport. Tests replace this with a mock.
+    verify=False is deliberate: sites with broken certificates are still worth fingerprinting.
+    safe_fetch vets and pins every hop, so this cannot reach internal hosts."""
+    return httpx.AsyncHTTPTransport(verify=False)
+
+
+async def _fetch(url: str) -> httpx.Response:
+    transport = CappedTransport(_inner_transport(), MAX_BYTES, truncate=True)
+    async with httpx.AsyncClient(transport=transport, timeout=TIMEOUT) as client:
+        # Only gzip is asked for: it is the one compression the cap can bound.
+        got = await safe_fetch(client, url, headers={"Accept-Encoding": "gzip"})
+    return release(got.response)
+
+
+def _detect(headers: dict, content: bytes, cookies: str) -> dict:
+    """{category: [technology]} for a page's lower-case headers, body and cookies."""
+    body = charset.decode(content, headers.get("content-type", "")).lower()
+    detected: dict[str, list[str]] = {}
+    for category, techs in SIGNATURES.items():
+        names = [name for name, checks in techs.items() if any(check(headers, body, cookies) for check in checks)]
+        if names:
+            detected[category] = names
+    return detected
+
+
 async def run_tech_fingerprint(domain: str) -> dict:
     """Fetch a URL and fingerprint its technology stack."""
     url = domain.strip()
@@ -105,30 +146,10 @@ async def run_tech_fingerprint(domain: str) -> dict:
     }
 
     try:
-        # verify=False is deliberate: sites with broken certificates are still worth fingerprinting.
-        # safe_fetch vets and pins every hop, so this cannot reach internal hosts.
-        async with httpx.AsyncClient(timeout=10, verify=False) as client:
-            resp = (await safe_fetch(client, url)).response
-
-        # Lowercase headers dict for matching
+        resp = await asyncio.wait_for(_fetch(url), DEADLINE)
         headers_lower = {k.lower(): v for k, v in resp.headers.items()}
-        body = resp.text.lower() if resp.text else ""
         cookies_str = resp.headers.get("set-cookie", "")
-
-        # Detect technologies
-        for category, techs in SIGNATURES.items():
-            detected = []
-            for tech_name, checks in techs.items():
-                for check in checks:
-                    try:
-                        if check(headers_lower, body, cookies_str):
-                            detected.append(tech_name)
-                            break
-                    except Exception:
-                        continue
-            if detected:
-                result["detected_tech"][category] = detected
-                result["found"] = True
+        result["detected_tech"] = await parsepool.run(_detect, headers_lower, resp.content, cookies_str)
 
         # Check security headers
         for header in SECURITY_HEADERS:

@@ -14,7 +14,8 @@ SecurityHeadersMiddleware
       one cross-origin fetch (NHTSA's VIN decoder)
 
 BodyLimitMiddleware
-    - rejects request bodies over MAX_BODY_BYTES before they are read
+    - rejects request bodies over MAX_BODY_BYTES before they are read, or, for a body sent
+      without a length, as soon as it passes that size
 """
 
 import ipaddress
@@ -22,9 +23,12 @@ import os
 import re
 import time
 import uuid
+from collections import deque
 
+from starlette.datastructures import Headers
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 from core.logging import get_logger, request_id_var
 
@@ -38,30 +42,49 @@ log = get_logger("crawlr.access")
 # (direct exposure, no proxy).
 TRUSTED_PROXY_HOPS = int(os.getenv("TRUSTED_PROXY_HOPS", "1"))
 
+# The one header in which the proxy names the visitor. Railway's edge writes X-Real-IP and
+# replaces any copy the caller sent, while the last entry of X-Forwarded-For there can be a
+# relay that many visitors share. So on Railway (which sets RAILWAY_ENVIRONMENT_NAME) it is
+# the default. Anywhere else it is empty, because a proxy that does not write this header
+# passes the caller's own copy on: name it only when the proxy in front is known to set it.
+# With no usable value, X-Forwarded-For is read as above.
+CLIENT_IP_HEADER = os.getenv("CLIENT_IP_HEADER", "x-real-ip" if os.getenv("RAILWAY_ENVIRONMENT_NAME") else "").strip().lower()
 
-def _valid_ip(value: str) -> bool:
+
+def _identity(value: str) -> str:
+    """The address in a header value as one visitor's identity, or "" when it holds none. An
+    IPv6 visitor is their /64: one connection is given at least that many addresses, so a
+    single one of them says nothing about who is asking."""
+    value = value.strip()
+    # strip an optional port ("1.2.3.4:5678", "[2001:db8::1]:5678"); a bare IPv6 keeps its colons
+    if value.startswith("["):
+        value = value[1:].split("]")[0]
+    elif value.count(":") == 1:
+        value = value.split(":")[0]
     try:
-        ipaddress.ip_address(value)
-        return True
+        ip = ipaddress.ip_address(value)
     except ValueError:
-        return False
+        return ""
+    if ip.version == 4:
+        return str(ip)
+    if ip.ipv4_mapped:
+        return str(ip.ipv4_mapped)
+    return str(ipaddress.ip_network((int(ip), 64), strict=False))
 
 
 def client_ip(request: Request) -> str:
-    """The caller's address as seen by the outermost trusted proxy."""
+    """The caller's address as seen by the outermost trusted proxy (an IPv6 one as its /64)."""
     peer = request.client.host if request.client else "unknown"
-    if TRUSTED_PROXY_HOPS <= 0:
-        return peer
-    hops = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
-    if len(hops) >= TRUSTED_PROXY_HOPS:
-        candidate = hops[-TRUSTED_PROXY_HOPS]
-        # strip an optional port ("1.2.3.4:5678"); bracketed IPv6 keeps its colons
-        if candidate.count(":") == 1:
-            candidate = candidate.split(":")[0]
-        candidate = candidate.strip("[]")
-        if _valid_ip(candidate):
-            return candidate
-    return peer
+    if TRUSTED_PROXY_HOPS > 0:
+        named = _identity(request.headers.get(CLIENT_IP_HEADER, "")) if CLIENT_IP_HEADER else ""
+        if named:
+            return named
+        hops = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+        if len(hops) >= TRUSTED_PROXY_HOPS:
+            candidate = _identity(hops[-TRUSTED_PROXY_HOPS])
+            if candidate:
+                return candidate
+    return _identity(peer) or peer
 
 
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -148,13 +171,46 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 MAX_BODY_BYTES = int(os.getenv("MAX_BODY_BYTES", str(2 * 1024 * 1024)))
 
 
-class BodyLimitMiddleware(BaseHTTPMiddleware):
-    """Refuse oversized uploads by their declared length. The largest legitimate body is an
-    AI request carrying a full set of collected results, well under the default 2 MB."""
+class BodyLimitMiddleware:
+    """Refuse oversized uploads. The largest legitimate body is an AI request carrying a full
+    set of collected results, well under the default 2 MB.
 
-    async def dispatch(self, request: Request, call_next):
-        length = request.headers.get("content-length")
-        if length and length.isdigit() and int(length) > MAX_BODY_BYTES:
-            from starlette.responses import JSONResponse
-            return JSONResponse(status_code=413, content={"detail": "Request body is too large.", "code": "too_large"})
-        return await call_next(request)
+    A declared length over the limit is refused without reading anything. A body with no
+    declared length (or one that is sent in chunks, where a length would mean nothing) is read
+    here first, up to the limit, and then handed to the app as it came, so nothing behind this
+    ever holds more than the limit."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        headers = Headers(scope=scope)
+        length = headers.get("content-length", "")
+        if length.isascii() and length.isdigit() and "transfer-encoding" not in headers:
+            if len(length) > 20 or int(length) > MAX_BODY_BYTES:
+                return await self._refuse(scope, receive, send)
+            return await self.app(scope, receive, send)
+
+        held: deque = deque()
+        size = 0
+        while True:
+            message = await receive()
+            held.append(message)
+            size += len(message.get("body", b""))
+            if size > MAX_BODY_BYTES:
+                held.clear()
+                return await self._refuse(scope, receive, send)
+            if message["type"] != "http.request" or not message.get("more_body", False):
+                break
+
+        async def replay():
+            return held.popleft() if held else await receive()
+
+        await self.app(scope, replay, send)
+
+    @staticmethod
+    async def _refuse(scope, receive, send):
+        answer = JSONResponse(status_code=413, content={"detail": "Request body is too large.", "code": "too_large"})
+        await answer(scope, receive, send)

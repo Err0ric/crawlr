@@ -22,7 +22,7 @@ What this module touches:
     external script or a tag manager container is not seen.
 
 This is a second request pattern next to modules/tech_fingerprint.py, on purpose: that fetch
-has no size cap and matches on a lowercased body, and the IDs here are case sensitive.
+matches on a lowercased body, and the IDs here are case sensitive.
 
 Matching is strict. Every pattern is tied to the place the vendor's own snippet puts the ID
 (the script URL, the init call, the named meta tag), and a bare look-alike elsewhere in the

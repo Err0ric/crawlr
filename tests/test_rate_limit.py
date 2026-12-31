@@ -1,7 +1,14 @@
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
 
 import middleware.observability as obs
 import middleware.rate_limit as rl
+from main import app
 from middleware.observability import client_ip
 from middleware.rate_limit import RATE_LIMITS, RateLimitMiddleware, match_limit
 
@@ -82,7 +89,6 @@ def test_expired_keys_are_swept(monkeypatch):
 
 
 def test_429_response_over_http(monkeypatch):
-    from main import app
     monkeypatch.setitem(rl.RATE_LIMITS, "/api/hash", (2, 60))
     with TestClient(app) as c:
         h = {"x-forwarded-for": "198.51.100.77"}
@@ -121,3 +127,49 @@ def test_proxy_hops_setting(monkeypatch):
     assert client_ip(req) == "2.2.2.2"
     monkeypatch.setattr(obs, "TRUSTED_PROXY_HOPS", 0)   # no proxy: ignore the header entirely
     assert client_ip(req) == "192.0.2.5"
+
+
+def test_the_named_header_wins_over_a_shared_relay(monkeypatch):
+    # On Railway the last hop is a relay many visitors share; the edge names the visitor in X-Real-IP.
+    monkeypatch.setattr(obs, "CLIENT_IP_HEADER", "x-real-ip")
+    relay = "198.51.100.200"
+    a = client_ip(_Req(headers={"x-real-ip": "203.0.113.9", "x-forwarded-for": f"203.0.113.9, {relay}"}))
+    b = client_ip(_Req(headers={"x-real-ip": "203.0.113.10", "x-forwarded-for": f"203.0.113.10, {relay}"}))
+    assert (a, b) == ("203.0.113.9", "203.0.113.10")
+    # Missing or unreadable: as before.
+    for bad in ({}, {"x-real-ip": ""}, {"x-real-ip": "someone"}):
+        assert client_ip(_Req(headers={**bad, "x-forwarded-for": f"8.8.8.8, {relay}"})) == relay
+    monkeypatch.setattr(obs, "TRUSTED_PROXY_HOPS", 0)   # no proxy: a caller could write the header itself
+    assert client_ip(_Req(headers={"x-real-ip": "203.0.113.9"}, host="192.0.2.5")) == "192.0.2.5"
+
+
+def test_the_named_header_is_ignored_unless_it_is_set():
+    assert obs.CLIENT_IP_HEADER == ""
+    assert client_ip(_Req(headers={"x-real-ip": "8.8.8.8", "x-forwarded-for": "203.0.113.9"})) == "203.0.113.9"
+
+
+@pytest.mark.parametrize("env,want", [({}, ""), ({"RAILWAY_ENVIRONMENT_NAME": "production"}, "x-real-ip"),
+                                      ({"RAILWAY_ENVIRONMENT_NAME": "production", "CLIENT_IP_HEADER": ""}, ""), ({"CLIENT_IP_HEADER": " CF-Connecting-IP "}, "cf-connecting-ip")])
+def test_which_header_names_the_visitor(env, want):
+    clean = {k: v for k, v in os.environ.items() if k not in ("RAILWAY_ENVIRONMENT_NAME", "CLIENT_IP_HEADER")}
+    got = subprocess.run([sys.executable, "-c", "import middleware.observability as o; print(repr(o.CLIENT_IP_HEADER))"],
+                         env={**clean, **env}, capture_output=True, text=True, timeout=60, cwd=Path(__file__).resolve().parent.parent)
+    assert got.stdout.strip() == repr(want), got.stderr
+
+
+def test_an_ipv6_visitor_is_their_network_and_ports_are_dropped():
+    same = {client_ip(_Req(headers={"x-forwarded-for": v})) for v in ("2001:db8:1:2::1", "2001:db8:1:2:ffff::9", "[2001:db8:1:2::7]:4433")}
+    assert same == {"2001:db8:1:2::/64"}
+    assert client_ip(_Req(headers={"x-forwarded-for": "2001:db8:1:3::1"})) == "2001:db8:1:3::/64"
+    assert client_ip(_Req(headers={"x-forwarded-for": "203.0.113.9:5678"})) == client_ip(_Req(headers={"x-forwarded-for": "::ffff:203.0.113.9"})) == "203.0.113.9"
+
+
+def test_one_visitor_at_the_limit_does_not_stop_another(monkeypatch):
+    monkeypatch.setattr(obs, "CLIENT_IP_HEADER", "x-real-ip")
+    monkeypatch.setitem(rl.RATE_LIMITS, "/api/hash/hash", (1, 60))
+    relay = "198.51.100.200"
+    with TestClient(app) as c:
+        def ask(ip):
+            return c.post("/api/hash/hash", json={"hash": ""}, headers={"x-real-ip": ip, "x-forwarded-for": f"{ip}, {relay}"}).status_code
+        assert ask("203.0.113.71") != 429 and ask("203.0.113.71") == 429
+        assert ask("203.0.113.72") != 429

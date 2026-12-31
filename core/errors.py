@@ -16,6 +16,7 @@ import ssl
 
 import httpx
 
+from core.capfetch import BadEncoding, TooLarge
 from core.netguard import BlockedTarget
 from core.parsepool import Busy
 
@@ -41,6 +42,8 @@ def classify(exc: BaseException) -> str:
         return "blocked_target"
     if isinstance(exc, Busy):
         return "busy"               # the parse pool is full: nothing was read, so nothing is known
+    if isinstance(exc, (BadEncoding, TooLarge)):
+        return "bad_response"       # an answer that cannot be read within bounds
     if isinstance(exc, httpx.HTTPStatusError):
         return classify_status(exc.response.status_code)
     if isinstance(exc, (httpx.TimeoutException, asyncio.TimeoutError, socket.timeout, TimeoutError)):

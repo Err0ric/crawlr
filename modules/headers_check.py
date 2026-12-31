@@ -1,5 +1,8 @@
+import asyncio
+
 import httpx
 
+from core.capfetch import HeadersOnlyTransport
 from core.errors import error_fields
 from core.netguard import safe_fetch
 from core.validate import is_ip
@@ -33,14 +36,23 @@ UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
       "AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36")
 
 
+DEADLINE = 25                 # seconds for one address, its redirects included
+
+
+def _inner_transport() -> httpx.AsyncBaseTransport:
+    """The real network transport. Tests replace this with a mock."""
+    return httpx.AsyncHTTPTransport()
+
+
 async def run_headers(domain: str, timeout: int = 10) -> dict:
-    # https://{domain} first, then https://www.{domain}. Every hop is vetted by safe_fetch.
+    # https://{domain} first, then https://www.{domain}. Every hop is vetted by safe_fetch, and
+    # only the headers are read.
     urls = [f"https://{domain}"] if is_ip(domain) else [f"https://{domain}", f"https://www.{domain}"]
     last_error: Exception | None = None
     for url in urls:
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                got = await safe_fetch(client, url, headers={"User-Agent": UA})
+            async with httpx.AsyncClient(transport=HeadersOnlyTransport(_inner_transport()), timeout=timeout) as client:
+                got = await asyncio.wait_for(safe_fetch(client, url, headers={"User-Agent": UA}), DEADLINE)
         except Exception as e:
             last_error = e
             continue
