@@ -36,6 +36,7 @@ node tests/js/variants.test.mjs
 node tests/js/absent.test.mjs
 node tests/js/sources.test.mjs
 node tests/js/dork.test.mjs
+node tests/js/headers.test.mjs
 node tests/js/social.test.mjs
 node tests/js/websearch.test.mjs
 node tests/js/exif.test.mjs
@@ -75,7 +76,7 @@ CI (`.github/workflows/ci.yml`) runs the same on Python 3.11. Use 3.11 locally t
 - Do not write details of unfixed vulnerabilities into tracked files, issues or PRs. Keep them in `local/` (gitignored) until the fix ships.
 - No em dashes in code comments, copy, docs or commit messages.
 - Frontend: every remote value goes through `h`, `esc` or `link` from `static/v2/js/core.js`. Never write source data with raw `innerHTML`. No inline scripts or event handlers: the CSP is `script-src 'self'`.
-- Backend: any module that connects to a user-supplied host or URL goes through `core/netguard.py` (`safe_fetch` or `resolve_public_ip`). Usernames, emails and hosts go through `core/validate.py` before they reach a command line or an upstream URL. Failures are returned with `core.errors.error_fields`, never `str(exception)`.
+- Backend: any module that connects to a user-supplied host or URL goes through `core/netguard.py` (`safe_fetch` or `resolve_public_ip`), on a client whose transport is bounded (`core/capfetch.py`) and inside a deadline. Usernames, emails and hosts go through `core/validate.py` before they reach a command line or an upstream URL. Failures are returned with `core.errors.error_fields`, never `str(exception)`.
 - AI endpoints call `core.ai_call.run_ai`. AI never runs without an explicit click in the UI.
 - A case file is outside data. It goes through `parseCaseFile` in `static/v2/js/casefile.js` before anything is shown or stored.
 - A failed source is not a negative result. Keep "failed", "not found" and "found" as three separate states end to end. A site that blocks a check is "blocked", and a DNS lookup that errors is "unknown"; neither is "not found".

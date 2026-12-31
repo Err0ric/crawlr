@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from typing import Optional
 import httpx
 
+from modules.email_auth import read_authentication, sender_flags, verdict
+
 router = APIRouter()
 
 
@@ -75,43 +77,6 @@ def parse_received_chain(raw: str) -> list[dict]:
     return hops
 
 
-def parse_auth_results(raw: str) -> dict:
-    """Extract SPF, DKIM, and DMARC authentication results."""
-    msg = email.message_from_string(raw)
-    auth = {"spf": None, "dkim": None, "dmarc": None}
-
-    # Check Authentication-Results header
-    auth_results = msg.get_all("Authentication-Results", [])
-    for ar in auth_results:
-        ar_lower = ar.lower()
-        if "spf=" in ar_lower:
-            m = re.search(r'spf=(\w+)', ar_lower)
-            if m:
-                auth["spf"] = m.group(1)
-        if "dkim=" in ar_lower:
-            m = re.search(r'dkim=(\w+)', ar_lower)
-            if m:
-                auth["dkim"] = m.group(1)
-        if "dmarc=" in ar_lower:
-            m = re.search(r'dmarc=(\w+)', ar_lower)
-            if m:
-                auth["dmarc"] = m.group(1)
-
-    # Fallback: check individual headers
-    if not auth["spf"]:
-        spf_header = msg.get("Received-SPF", "")
-        m = re.search(r'^(pass|fail|softfail|neutral|none|temperror|permerror)', spf_header.lower())
-        if m:
-            auth["spf"] = m.group(1)
-
-    if not auth["dkim"]:
-        dkim_sig = msg.get("DKIM-Signature", "")
-        if dkim_sig:
-            auth["dkim"] = "present"
-
-    return auth
-
-
 def extract_key_headers(raw: str) -> dict:
     """Extract important headers for analysis."""
     msg = email.message_from_string(raw)
@@ -152,99 +117,10 @@ def _is_private_ip(ip: str) -> bool:
 
 def detect_anomalies(raw: str, key_headers: dict, auth: dict, ip_geo: dict, hops: list) -> list[dict]:
     """Detect potential spoofing and suspicious indicators."""
-    anomalies = []
+    # 1. Who it says it is from, and what the checks said about that
+    anomalies = sender_flags(email.message_from_string(raw), auth)
 
-    # Parse From header into display name and email address
-    from_header = key_headers.get("From", "")
-    from_addr = ""
-    from_display = ""
-    if from_header:
-        m = re.search(r'[\w.\-+]+@[\w.\-]+', from_header)
-        if m:
-            from_addr = m.group(0).lower()
-        # Extract display name (text before <email>)
-        dm = re.match(r'^"?([^"<]+)"?\s*<', from_header)
-        if dm:
-            from_display = dm.group(1).strip().strip('"')
-
-    # 1. Display name vs email address mismatch
-    if from_display and from_addr:
-        # Check if display name contains an email that differs from actual address
-        display_email_m = re.search(r'[\w.\-+]+@[\w.\-]+', from_display)
-        if display_email_m:
-            display_email = display_email_m.group(0).lower()
-            if display_email != from_addr:
-                anomalies.append({
-                    "severity": "high",
-                    "type": "display_name_email_spoof",
-                    "detail": f"Display name contains email '{display_email}' but actual sender is '{from_addr}'. Classic spoofing technique.",
-                })
-        # Check if display name looks like a well-known company but domain doesn't match
-        known_brands = {
-            "paypal": "paypal.com", "google": "google.com", "apple": "apple.com",
-            "microsoft": "microsoft.com", "amazon": "amazon.com", "netflix": "netflix.com",
-            "facebook": "facebook.com", "meta": "meta.com", "instagram": "instagram.com",
-            "twitter": "twitter.com", "linkedin": "linkedin.com", "bank": None,
-            "wells fargo": "wellsfargo.com", "chase": "chase.com",
-        }
-        display_lower = from_display.lower()
-        from_domain = from_addr.split("@")[-1] if "@" in from_addr else ""
-        for brand, expected_domain in known_brands.items():
-            if brand in display_lower:
-                if expected_domain and expected_domain not in from_domain:
-                    anomalies.append({
-                        "severity": "high",
-                        "type": "brand_impersonation",
-                        "detail": f"Display name mentions '{brand}' but email domain is '{from_domain}', not '{expected_domain}'.",
-                    })
-                    break
-
-    # 2. Envelope vs header From mismatch
-    return_path = key_headers.get("Return-Path", "").strip("<>").lower()
-    if return_path and from_addr and return_path != from_addr:
-        rp_domain = return_path.split("@")[-1] if "@" in return_path else ""
-        from_domain = from_addr.split("@")[-1] if "@" in from_addr else ""
-        if rp_domain and from_domain and rp_domain != from_domain:
-            anomalies.append({
-                "severity": "high",
-                "type": "envelope_mismatch",
-                "detail": f"Return-Path domain ({rp_domain}) differs from From domain ({from_domain}). Possible spoofing.",
-            })
-
-    # 3. Reply-To mismatch
-    reply_to = key_headers.get("Reply-To", "")
-    if reply_to and from_addr:
-        m = re.search(r'[\w.\-+]+@[\w.\-]+', reply_to)
-        if m:
-            reply_addr = m.group(0).lower()
-            if reply_addr.split("@")[-1] != from_addr.split("@")[-1]:
-                anomalies.append({
-                    "severity": "medium",
-                    "type": "reply_to_mismatch",
-                    "detail": f"Reply-To ({reply_addr}) domain differs from From ({from_addr}). Replies go to a different domain.",
-                })
-
-    # 4. Auth failures
-    if auth.get("spf") in ("fail", "softfail"):
-        anomalies.append({
-            "severity": "high",
-            "type": "spf_fail",
-            "detail": f"SPF check {auth['spf']}. Sender IP not authorized for this domain.",
-        })
-    if auth.get("dkim") in ("fail",):
-        anomalies.append({
-            "severity": "high",
-            "type": "dkim_fail",
-            "detail": "DKIM signature verification failed. Message may have been tampered with.",
-        })
-    if auth.get("dmarc") in ("fail",):
-        anomalies.append({
-            "severity": "high",
-            "type": "dmarc_fail",
-            "detail": "DMARC check failed. Both SPF and DKIM alignment failed.",
-        })
-
-    # 5. X-Spam flags
+    # 2. X-Spam flags
     spam_status = key_headers.get("X-Spam-Status", "").lower()
     spam_flag = key_headers.get("X-Spam-Flag", "").lower()
     if "yes" in spam_status or "yes" in spam_flag:
@@ -254,7 +130,7 @@ def detect_anomalies(raw: str, key_headers: dict, auth: dict, ip_geo: dict, hops
             "detail": "Email was flagged as spam by the receiving server.",
         })
 
-    # 6. X-Originating-IP present (webmail)
+    # 3. X-Originating-IP present (webmail)
     orig_ip = key_headers.get("X-Originating-IP", "")
     if orig_ip:
         anomalies.append({
@@ -263,18 +139,8 @@ def detect_anomalies(raw: str, key_headers: dict, auth: dict, ip_geo: dict, hops
             "detail": f"Sender's IP exposed via X-Originating-IP: {orig_ip}",
         })
 
-    # 7. No authentication at all
-    if not auth.get("spf") and not auth.get("dkim") and not auth.get("dmarc"):
-        anomalies.append({
-            "severity": "medium",
-            "type": "no_auth",
-            "detail": "No SPF, DKIM, or DMARC results found. Cannot verify sender authenticity.",
-        })
-
-    # 8. Sending IP doesn't match claimed domain (check first hop's country vs expected)
-    if from_addr and ip_geo:
-        from_domain = from_addr.split("@")[-1] if "@" in from_addr else ""
-        # Check first public IP in hops
+    # 4. Annotate each hop with where its first public IP is, for the page
+    if ip_geo:
         for hop in hops:
             for ip in hop.get("ips", []):
                 if not _is_private_ip(ip) and ip in ip_geo:
@@ -282,17 +148,18 @@ def detect_anomalies(raw: str, key_headers: dict, auth: dict, ip_geo: dict, hops
                     hop["geo"] = geo  # Annotate hop with geo for frontend
                     break
 
-    # 9. Unusual hop delays (> 5 minutes between hops)
+    # 5. Unusual hop delays (> 5 minutes between hops). Greylisting does this to honest mail
+    #    all the time, so it is worth seeing and never counts against the sender.
     for hop in hops:
         delay = hop.get("delay_seconds")
         if delay is not None and delay > 300:
             anomalies.append({
-                "severity": "medium",
+                "severity": "info",
                 "type": "unusual_delay",
                 "detail": f"Hop {hop['hop']} had a {round(delay/60, 1)} minute delay. May indicate greylisting, spam filtering, or relay issues.",
             })
 
-    # 10. Negative delay (time travel = clock skew or manipulation)
+    # 6. Negative delay (time travel = clock skew or manipulation)
     for hop in hops:
         delay = hop.get("delay_seconds")
         if delay is not None and delay < -60:
@@ -348,7 +215,7 @@ async def analyze_headers(req: HeaderRequest):
 
     # Parse everything
     hops = parse_received_chain(raw)
-    auth = parse_auth_results(raw)
+    auth = read_authentication(email.message_from_string(raw))
     key_headers = extract_key_headers(raw)
 
     # Collect all unique public IPs from hops
@@ -379,27 +246,6 @@ async def analyze_headers(req: HeaderRequest):
         except Exception:
             pass
 
-    # Determine verdict: LEGITIMATE / SUSPICIOUS / SPOOFED
-    high_count = sum(1 for a in anomalies if a["severity"] == "high")
-    med_count = sum(1 for a in anomalies if a["severity"] == "medium")
-
-    spoofing_types = {"envelope_mismatch", "display_name_email_spoof", "brand_impersonation"}
-    has_spoofing = any(a["type"] in spoofing_types for a in anomalies)
-    auth_failed = auth.get("spf") in ("fail",) or auth.get("dmarc") in ("fail",)
-
-    if (has_spoofing and auth_failed) or high_count >= 3:
-        verdict = "SPOOFED"
-    elif high_count >= 1 or (has_spoofing or auth_failed):
-        verdict = "SUSPICIOUS"
-    elif med_count >= 2:
-        verdict = "SUSPICIOUS"
-    elif auth.get("spf") == "pass" and auth.get("dkim") == "pass":
-        verdict = "LEGITIMATE"
-    elif auth.get("spf") == "pass" or auth.get("dkim") == "pass":
-        verdict = "LEGITIMATE"
-    else:
-        verdict = "SUSPICIOUS"
-
     # Extract sender info
     sender_ip = orig_ip or None
     if not sender_ip:
@@ -412,11 +258,12 @@ async def analyze_headers(req: HeaderRequest):
                 break
 
     return {
-        "verdict": verdict,
+        "verdict": verdict(anomalies, auth),
+        "authenticated_domain": auth["proven"],
         "hops": hops,
         "total_hops": len(hops),
         "total_delay_seconds": total_delay,
-        "authentication": auth,
+        "authentication": {k: auth[k] for k in ("spf", "dkim", "dmarc", "source")},
         "key_headers": key_headers,
         "anomalies": anomalies,
         "ip_geolocation": ip_geo,

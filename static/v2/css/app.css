@@ -574,7 +574,7 @@ kbd { font: var(--fs-0) var(--mono); padding: 1px 5px; border: 1px solid var(--l
 .verdict.ok { border-left-color: var(--ok); } .verdict.warn { border-left-color: var(--warn); } .verdict.bad { border-left-color: var(--bad); }
 .verdict .v { font-size: var(--fs-4); font-weight: 600; text-transform: capitalize; margin-bottom: 4px; }
 .verdict.ok .v { color: var(--ok); } .verdict.warn .v { color: var(--warn); } .verdict.bad .v { color: var(--bad); }
-.verdict p { color: var(--ink-2); font-size: var(--fs-1); }
+.verdict p { color: var(--ink-2); font-size: var(--fs-1); overflow-wrap: anywhere; }
 .verdict .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 .flags { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-1); }
 .flags .flag { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: baseline; }

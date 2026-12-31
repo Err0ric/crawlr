@@ -13,8 +13,12 @@ const copy = (text, btn) => navigator.clipboard?.writeText(text).then(() => { if
 // =====================================================================================
 const VERDICT = {
   SPOOFED:     { cls: "bad",  text: "Authentication failed and the sender identity doesn't line up. Treat as spoofed." },
-  SUSPICIOUS:  { cls: "warn", text: "Something in the authentication or routing is off. Read the flags before trusting it." },
-  LEGITIMATE:  { cls: "ok",   text: "Authentication passed and the routing looks normal." },
+  SUSPICIOUS:  { cls: "warn", text: "Something about the sender, the checks or the route is off. Read the flags before trusting it." },
+  // Neutral on purpose: passing the checks proves the domain, and a scammer can own a domain too.
+  AUTHENTICATED: { cls: "",   label: "Domain confirmed", text: "SPF, DKIM or DMARC confirm the sending domain. They don't say who owns it, so check that it is the domain you expect." },
+  UNVERIFIED:  { cls: "",     label: "Not verified", text: "Nothing in these headers proves which domain sent this. That isn't a sign of fraud on its own, but don't rely on the sender's name." },
+  // Saved by an earlier version, which called any mail that passed the checks legitimate.
+  LEGITIMATE:  { cls: "",     label: "Checks passed", text: "Saved by an earlier version, which only looked at whether the checks passed. Analyze these headers again for a current verdict." },
 };
 let lastHeaders = null;
 
@@ -38,8 +42,8 @@ function renderHeaders(d) {
   const sevOrder = { high: 0, medium: 1, low: 2 };
   return h`
     <div class="verdict ${meta.cls}">
-      <div class="v">${v.replace("_", " ").toLowerCase()}</div>
-      <p>${meta.text}</p>
+      <div class="v">${meta.label || v.replace("_", " ").toLowerCase()}</div>
+      ${d.authenticated_domain ? raw(h`<p class="mono">${d.authenticated_domain}</p>`) : ""}<p>${meta.text}</p>
       <div class="chips">${raw(authChip("SPF", a.spf) + authChip("DKIM", a.dkim) + authChip("DMARC", a.dmarc))}</div>
     </div>
     <div id="hdrAi">${raw(aiAvailable() ? `<button class="btn btn-sm" type="button" id="hdrAiBtn">Ask ${esc(providerName())} for a verdict</button> <span class="hint-inline">${esc(aiCost())}</span>` : "")}</div>
@@ -77,7 +81,7 @@ async function runHeaderAi() {
   try {
     const d = await postAi("/api/analyze/email-headers", { header_analysis: lastHeaders });
     const v = String(d.verdict || "").toUpperCase();
-    const cls = v === "LEGITIMATE" ? "ok" : /PHISH|BEC|SPOOF/.test(v) ? "bad" : "warn";
+    const cls = v === "NO RED FLAGS" ? "" : /PHISH|BEC|SPOOF/.test(v) ? "bad" : "warn";
     box.innerHTML = h`<article class="card"><div class="card-head"><h2 class="card-title">AI verdict</h2><span class="pill ${cls}"><span class="dot"></span>${v.toLowerCase()}</span></div>
       <div class="card-body report">${d.summary ? raw(h`<p>${d.summary}</p>`) : ""}
         ${raw((d.reasons || []).length ? h`<h3>Why</h3><ul>${raw(d.reasons.map((r) => h`<li>${r}</li>`).join(""))}</ul>` : "")}
