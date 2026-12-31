@@ -25,7 +25,7 @@ Type a username, email, domain, IP, ASN, phone number or hash. CrawlR detects th
 |---|---|---|
 | **Investigate** | Username, email, name, phone, hash | Accounts, breaches, profiles and facts ranked into flags, linked, exists (matches), exists (different person), unverified and known noisy sites. Profiles are grouped by person, so facts from someone who merely shares the handle are kept apart. A source that fails is shown as failed, never as "not found". AI report on request |
 | **Recon** | Domain, IP or ASN | DNS, WHOIS, TLS, header grade, subdomains, email spoofing check, takeover candidates, lookalike domains, certificate history, ASN and prefixes, exposure data, tracker and ad IDs compared across your saved cases, document metadata on a click, a topology graph you can pivot from, optional top-20 port check |
-| **Headers** | Raw email headers | SPF, DKIM and DMARC results, hop-by-hop route with delays, sender origin, spoofing and phishing flags, verdict |
+| **Headers** | Raw email headers | SPF, DKIM and DMARC results, hop-by-hop route with delays, sender origin, spoofing and phishing flags, and a verdict on whether the sending domain is confirmed (which is not a promise that the message is safe) |
 | **Dorks** | Name, username, email, location, employer, keywords | A Google dork built live, with site filters; open it or copy it |
 | **Decoders** | Text | Base64, URL encoding, string hashing, coordinates (decimal degrees, DMS and DDM, each way), VIN decode (NHTSA) |
 | **Image** | An image file | The metadata inside a JPEG, PNG, WebP or TIFF: camera, software, dates, orientation and GPS position (decimal and DMS, altitude, GPS time). Read in your browser; the file is never uploaded |
@@ -144,6 +144,7 @@ node tests/js/variants.test.mjs
 node tests/js/absent.test.mjs
 node tests/js/sources.test.mjs
 node tests/js/dork.test.mjs
+node tests/js/headers.test.mjs
 node tests/js/social.test.mjs
 node tests/js/websearch.test.mjs
 node tests/js/modes.test.mjs

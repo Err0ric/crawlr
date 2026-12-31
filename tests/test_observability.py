@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 
+import pytest
 from fastapi.testclient import TestClient
 
 from main import app
@@ -89,3 +90,35 @@ def test_html_and_static_assets_revalidate_but_api_is_untouched():
         again = c.get("/static/v2/js/app.js", headers={"If-None-Match": r.headers["etag"]})
         assert again.status_code == 304
         assert "cache-control" not in c.get("/api/health").headers
+
+
+# ---- the external tools' own output -------------------------------------------------------------
+
+TARGET = "mara.quillfeather@larkspur-tide.example"
+
+
+@pytest.mark.parametrize("stderr,name", [
+    (f"All results have been exported to holehe_1700000000_{TARGET}_results.csv\n", ""),
+    (f"Traceback (most recent call last):\n  File \"x.py\", line 3, in main\n    look({TARGET!r})\nhttpcore.ConnectError: no route for {TARGET}\n", "ConnectError"),
+    (f"Traceback (most recent call last):\n  File \"x.py\", line 3\n{TARGET}Error: bad\n", ""),
+    ("", ""), (None, ""),
+])
+def test_what_a_failed_tool_printed_never_reaches_the_log(monkeypatch, stderr, name):
+    lines = []
+
+    class Keep(logging.Handler):
+        def emit(self, record):
+            lines.append(JsonFormatter().format(record))
+
+    logger, keep = logging.getLogger(sg.__name__), Keep()
+    logger.addHandler(keep)
+    monkeypatch.setattr(logger, "disabled", False)
+    try:
+        sg.log_process("holehe", 1, stderr.encode() if stderr is not None else None)
+        sg.log_process("holehe", 0, b"fine")
+    finally:
+        logger.removeHandler(keep)
+    [line] = lines
+    out = json.loads(line)
+    assert (out["tool"], out["returncode"], out["exception"], out["stderr_bytes"]) == ("holehe", 1, name, len(stderr or ""))
+    assert "mara" not in line and "larkspur" not in line

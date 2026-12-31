@@ -15,6 +15,7 @@ result instead of hanging the request.
 
 import asyncio
 import os
+import re
 import time
 
 from core.logging import get_logger
@@ -99,8 +100,28 @@ def log_result(tool: str, result: dict) -> dict:
     return result
 
 
+# "SomeError" or "package.module.SomeError", at the start of the last line of a traceback
+_EXCEPTION_LINE = re.compile(r"((?:[A-Za-z_]\w{0,60}\.){0,6}[A-Z]\w{0,60}(?:Error|Exception|Interrupt|Exit|Timeout))(?::|$)")
+
+
+def _exception_name(stderr: bytes | None) -> str:
+    """The class of the exception a Python tool died of, or "" when it does not say. The
+    message after it is never returned: it can hold what was looked up."""
+    text = (stderr or b"")[-20_000:].decode("utf-8", "replace")
+    if "Traceback (most recent call last)" not in text:
+        return ""
+    for line in reversed(text.splitlines()):
+        m = _EXCEPTION_LINE.match(line)
+        if m:
+            return m.group(1).rsplit(".", 1)[-1]
+    return ""
+
+
 def log_process(tool: str, returncode: int | None, stderr: bytes | None) -> None:
-    """Warn when the external tool exits non-zero, with the tail of its stderr."""
+    """Warn when the external tool exits non-zero. A tool's own output names the target it was
+    given (an address, a handle, a file named after either), so none of it is logged: only the
+    exit code, how much it wrote, and the class of the exception it died of."""
     if returncode not in (0, None):
-        tail = (stderr or b"").decode("utf-8", "replace").strip().splitlines()[-5:]
-        log.warning("tool exited non-zero", extra={"tool": tool, "returncode": returncode, "stderr_tail": " | ".join(tail)[:800]})
+        log.warning("tool exited non-zero", extra={
+            "tool": tool, "returncode": returncode, "stderr_bytes": len(stderr or b""), "exception": _exception_name(stderr),
+        })

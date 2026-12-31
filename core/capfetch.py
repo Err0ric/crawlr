@@ -25,6 +25,9 @@ Two modes. `truncate=False` raises `TooLarge` (a document cut short is not a doc
 `BadEncoding` for a body with bytes after its end. `truncate=True` keeps what was read and
 marks the response (`was_capped`): the start of an HTML page is still worth reading.
 
+A module that only wants the status and the headers uses `HeadersOnlyTransport`: no byte of a
+body is ever read.
+
 The cap is on size only. Callers bound time with `asyncio.wait_for` or `asyncio.timeout`.
 A caller that fetched a large body calls `release` on the response, so the body is freed as
 soon as it is done with it and not whenever the cycle collector next runs.
@@ -158,6 +161,26 @@ class CappedTransport(httpx.AsyncBaseTransport):
         return httpx.Response(
             resp.status_code, headers=headers, content=body,
             extensions={**resp.extensions, _CAPPED: bool(cut)}, request=request,
+        )
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+
+class HeadersOnlyTransport(httpx.AsyncBaseTransport):
+    """Answers with the status and the headers as they were sent, and an empty body. The
+    connection is closed without reading what follows the headers, so the size and the coding
+    of a body do not matter."""
+
+    def __init__(self, inner: httpx.AsyncBaseTransport):
+        self._inner = inner
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        resp = await self._inner.handle_async_request(request)
+        await resp.aclose()
+        return httpx.Response(
+            resp.status_code, headers=resp.headers.raw, stream=httpx.ByteStream(b""),
+            extensions=resp.extensions, request=request,
         )
 
     async def aclose(self) -> None:
